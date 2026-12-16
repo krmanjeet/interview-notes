@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interview Notes: Questions & Answers</title>
+<link rel="stylesheet" href="assets/style.css">
+<link rel="stylesheet" href="assets/pygments.css">
+<script>
+  (function () {
+    var t = localStorage.getItem('notes-theme');
+    if (t) document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
+</head>
+<body>
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open topics">☰</button>
+  <a class="brand" href="#/">
+    <span class="brand-mark">Q</span>
+    <span class="brand-text">Interview Notes</span>
+  </a>
+  <div class="search-wrap">
+    <span class="search-ico" aria-hidden="true">⌕</span>
+    <input id="search" type="search" placeholder="Search questions and answers…  ( / )" autocomplete="off" spellcheck="false">
+    <button id="searchClear" class="search-clear" aria-label="Clear search" hidden>✕</button>
+  </div>
+  <a class="top-link" href="#/quiz" title="Random question">🎲 <span>Quiz me</span></a>
+  <button class="icon-btn" id="themeBtn" aria-label="Toggle dark mode" title="Toggle dark mode">◐</button>
+</header>
+
+<div class="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Topics">
+    <a class="nav-item" href="#/" data-route="home"><span class="nav-ico">📊</span><span class="nav-name">Overview</span></a>
+    <a class="nav-item" href="#/visual" data-route="visual"><span class="nav-ico">🖼️</span><span class="nav-name">Visual notes</span><span class="nav-count" id="visCount"></span></a>
+    <a class="nav-item" href="#/animations" data-route="animations"><span class="nav-ico">🎬</span><span class="nav-name">Animations</span><span class="nav-count" id="animCount"></span></a>
+    <a class="nav-item" href="#/scenarios" data-route="scenarios"><span class="nav-ico">🧭</span><span class="nav-name">Scenario questions</span><span class="nav-count" id="scCount"></span></a>
+    <a class="nav-item" href="#/revised" data-route="revised"><span class="nav-ico">⭐</span><span class="nav-name">Marked for revision</span><span class="nav-count" id="starCount"></span></a>
+    <div class="nav-label">Topics</div>
+    <div id="topicNav"></div>
+  </nav>
+  <div class="scrim" id="scrim"></div>
+  <main id="main" tabindex="-1"></main>
+</div>
+
+<div class="lightbox" id="lightbox" hidden><img alt=""><button class="icon-btn lb-close" aria-label="Close">✕</button></div>
+
+<script src="data/index.js"></script>
+<script src="assets/anim.js"></script>
+<script src="assets/app.js"></script>
+<noscript><div style="padding:40px;font:16px system-ui">JavaScript is turned off. Please allow JavaScript for this page to see your notes.</div></noscript>
+<script>
+window.addEventListener('load', function () {
+  var m = document.getElementById('main');
+  if (window.NOTES_INDEX && m && m.children.length) return;
+  m = m || document.body;
+  m.innerHTML = '<div style="max-width:640px;margin:60px auto;padding:24px;border:1px solid #f0b429;border-radius:12px;background:#fffbea;color:#333;font:15px/1.6 system-ui">' +
+    '<h2 style="margin-top:0">The notes could not load</h2>' +
+    '<p>This page reads its questions from the <b>data</b> and <b>assets</b> folders next to <code>index.html</code>. ' +
+    'It looks like the page was opened on its own (for example from a chat attachment or a copied file), so those folders are missing.</p>' +
+    '<p>Open it from its own folder instead: in File Explorer go to <b>F:\\Startup\\Projects\\Notes Website</b> and double-click <b>index.html</b>, or paste this into the browser address bar:</p>' +
+    '<p><code>file:///F:/Startup/Projects/Notes%20Website/index.html</code></p></div>';
+});
+</script>
+</body>
+</html>
