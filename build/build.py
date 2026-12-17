@@ -439,6 +439,8 @@ LEXERS = {}
 
 
 def render_code(code, lang=None):
+    code = re.sub(r'(?<![\w/*])\*\*(?=[A-Za-z(`])([^*\n]+?)(?<=\S)\*\*(?![\w/*])', r'\1', code)
+    code = re.sub(r'^\s*`{3,}\w*\s*$', '', code, flags=re.M).strip('\n')
     lang = lang or guess_lang(code)
     try:
         lx = LEXERS.get(lang) or get_lexer_by_name(lang)
@@ -449,10 +451,23 @@ def render_code(code, lang=None):
     return f'<div class="code"><div class="code-bar"><span>{lang}</span><button class="copy" type="button">Copy</button></div><pre class="hl"><code>{body}</code></pre></div>'
 
 
+def clean_md(text):
+    """Drop markdown leftovers that should not be shown as characters."""
+    t = text
+    t = re.sub(r'^\s*#{1,6}\s+', '', t)                 # "### Heading"
+    t = re.sub(r'^\s*>\s+', '', t)                      # "> quote"
+    t = re.sub(r'^\s*`{3,}\w*\s*|\s*`{3,}\s*$', '', t)      # stray code fences
+    t = re.sub(r'(?<![\w*])\*{3}(?=\S)(.+?)(?<=\S)\*{3}(?![\w*])', r'**\1**', t)
+    return t
+
+
 def inline(text):
-    t = html.escape(text, quote=False)
+    t = html.escape(clean_md(text), quote=False)
     t = re.sub(r'`([^`]+)`', r'<code>\1</code>', t)
-    t = re.sub(r'\*\*([^*]+)\*\*', r'<strong>\1</strong>', t)
+    t = re.sub(r'(?<![\w/*])\*\*(?=\S)([^*]+?)(?<=\S)\*\*(?![\w/*])', r'<strong>\1</strong>', t)
+    t = re.sub(r'(?<![\w/*])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![\w/*])', r'<em>\1</em>', t)
+    t = re.sub(r'(?<![/\w*])\*\*(?![/*])|(?<![/*])\*\*(?![\w/*"])', '', t)   # unpaired ** left over
+    t = re.sub(r'^\*\s+', '', t)
     t = re.sub(r'^((?:Interview (?:answer|opener|line)|Model answer|Explain in interview|Key nuance|Watch out|Problem|Definition|Purpose|'
                r'Flow|Trade-off|Example|Decision|Why|Note|Important|Distinguish|Result|Context|Constraint|Verification|Tip|Answer|'
                r'Follow-up|Scenario|Root cause|Fix|Symptom|Pitfall|Production tip|Senior tip|Best practice)\s*:)', r'<strong>\1</strong>', t)
@@ -483,7 +498,14 @@ def render_blocks(blocks):
         t = b['t']
         if t == 'p':
             text = b['text'].strip()
-            m = re.match(r'^(?:[-•●▪◦*]|o\s)\s*(.+)$', text)
+            if re.fullmatch(r'`{3,}\w*|[-*_=]{3,}|#+', text):
+                continue
+            hm = re.match(r'^#{1,6}\s+(.+)$', text)
+            if hm:
+                flush_list()
+                out.append(f'<h4>{inline(hm.group(1))}</h4>')
+                continue
+            m = re.match(r'^(?:[-•●▪◦]|\*(?!\*)|o\s)\s*(.+)$', text)
             if b.get('list') or m:
                 lst.append(inline(m.group(1) if m else text))
                 continue
@@ -646,6 +668,48 @@ def add_scenarios(questions, answers):
     return out + questions
 
 
+def add_explanations(questions, answers):
+    """Attach a clear, interview-ready explanation on top of matching questions
+    (your own notes stay underneath). Entries that match nothing become new questions."""
+    import explain_core, explain_kafka, explain_micro
+    entries = explain_core.ENTRIES + explain_kafka.ENTRIES + explain_micro.ENTRIES
+    norm = lambda x: re.sub(r'[^a-z0-9]+', ' ', x.lower()).strip()
+
+    def same(a, b):
+        if a == b:
+            return True
+        short, long_ = sorted((a, b), key=len)
+        return len(short) >= 40 and long_.startswith(short)
+
+    added, hits = [], 0
+    for e in entries:
+        keys = [norm(k) for k in [e['q']] + e.get('aka', [])]
+        blocks = md_to_blocks(e['md'])
+        body = render_blocks(blocks)
+        box = '<div class="explain"><div class="explain-h">Clear explanation</div>' + body + '</div>'
+        targets = [q for q in questions if not q.get('sc') and q['k'] == 'q' and any(same(norm(q['q']), k) for k in keys)]
+        if not targets:
+            hid = 'ex' + hashlib.md5(e['q'].encode()).hexdigest()[:8]
+            targets = [{'id': hid, 'q': e['q'], 't': e['topic'], 'k': 'q', 's': ['Interview essentials (added)'], 'm': 1,
+                        'c': 0, 'tb': 0, 'i': 0, 'x': '', 'sec': 'Interview essentials'}]
+            answers[e['topic']][hid] = ''
+            added.append(targets[0])
+        for q in targets:
+            if q.get('ex'):
+                continue
+            old = answers[q['t']].get(q['id'], '')
+            answers[q['t']][q['id']] = box + ('\n<div class="notes-h">From your notes</div>\n' + old if old.strip() else '')
+            q['ex'] = 1
+            q['c'] = int(q['c'] or any(b['t'] == 'code' for b in blocks))
+            q['tb'] = int(q['tb'] or any(b['t'] == 'table' for b in blocks))
+            q['x'] = plain(blocks, 360)
+            if e.get('anim'):
+                q['an'] = e['anim']
+            hits += 1
+    print(f'explanations: {len(entries)} written, {hits} questions explained, {len(added)} added as new')
+    return added + questions
+
+
 def add_animations(questions, answers):
     used = Counter()
     for q in questions:
@@ -759,6 +823,7 @@ def main():
     for q in questions:
         del q['o']
     questions = add_scenarios(questions, answers)
+    questions = add_explanations(questions, answers)
     add_animations(questions, answers)
 
     # visual notes
@@ -786,6 +851,7 @@ def main():
         'files': len({s[0] for s in SOURCES}),
         'scenarios': sum(1 for q in questions if q.get('sc')),
         'animated': sum(1 for q in questions if q.get('an')),
+        'explained': sum(1 for q in questions if q.get('ex')),
     }
     with open(os.path.join(DATA, 'index.js'), 'w', encoding='utf-8') as f:
         f.write('window.NOTES_INDEX=')

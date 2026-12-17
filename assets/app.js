@@ -60,6 +60,7 @@
     var b = [];
     if (showTopic && TOPIC[q.t]) b.push('<span class="badge topic">' + TOPIC[q.t].icon + ' ' + esc(TOPIC[q.t].name) + '</span>');
     if (q.sc) b.push('<span class="badge scen">scenario</span>');
+    if (q.ex) b.push('<span class="badge expl">explained</span>');
     if (q.an) b.push('<span class="badge anim-b">▶ animation</span>');
     if (q.k === 'n') b.push('<span class="badge">concept</span>');
     if (q.c) b.push('<span class="badge code">code</span>');
@@ -107,13 +108,14 @@
 
   // ------------------------------------------------------------ filters
   var FILTERS = [
-    ['all', 'All'], ['sc', 'Scenario'], ['an', 'Animated'], ['q', 'Questions'], ['n', 'Concept notes'], ['code', 'Has code'], ['table', 'Has table'],
+    ['all', 'All'], ['sc', 'Scenario'], ['an', 'Animated'], ['ex', 'Explained'], ['q', 'Questions'], ['n', 'Concept notes'], ['code', 'Has code'], ['table', 'Has table'],
     ['diagram', 'Has diagram'], ['merged', 'Merged duplicates'], ['todo', 'Not revised']
   ];
   function passFilter(q) {
     switch (state.filter) {
       case 'sc': return !!q.sc;
       case 'an': return !!q.an;
+      case 'ex': return !!q.ex;
       case 'q': return q.k === 'q';
       case 'n': return q.k === 'n';
       case 'code': return !!q.c;

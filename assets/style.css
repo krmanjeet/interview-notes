@@ -285,3 +285,13 @@ details.more[open] { padding-bottom: 8px; }
 :root[data-theme="dark"] .badge.scen { background: #3a2010; color: #fdba74; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .badge.scen { background: #3a2010; color: #fdba74; } }
 .anim-toc { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+
+/* clear explanations */
+.explain{border:1px solid color-mix(in srgb,var(--accent,#4f46e5) 35%,transparent);background:color-mix(in srgb,var(--accent,#4f46e5) 6%,transparent);border-radius:12px;padding:14px 18px 6px;margin:4px 0 18px}
+.explain-h{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent,#4f46e5);margin-bottom:6px}
+.explain-h::before{content:"✓ "}
+.notes-h{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#6b7280);margin:18px 0 8px;padding-top:12px;border-top:1px dashed var(--line)}
+.notes-h::before{content:"📝 "}
+.answer em{font-style:italic}
+.answer strong{font-weight:700}
+.badge.expl{background:var(--good-bg);color:var(--good)}
