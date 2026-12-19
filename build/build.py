@@ -59,6 +59,7 @@ SOURCES = [
     ('LeetCode_Java_Part2_Medium.pdf', 'LeetCode Java - Medium', 'dsa', None),
     ('LeetCode_Java_Part3_Hard.pdf', 'LeetCode Java - Hard', 'dsa', None),
     ('kakfa notes.docx', 'Kafka Notes', 'messaging', None),
+    ('Senior_Java_Interview_105_QA.docx', 'Senior Java 105 Q&A', None, None),
     ('Java_SpringBoot_Complete_Interview_Prep_Master_Guide_2.pdf', 'Master Guide 2 - Git Advanced', 'git', (107, 109)),
     ('Java_SpringBoot_Complete_Interview_Prep_Master_Guide_2.pdf', 'Master Guide 2 - Java 8 & 17 Bible', None, (110, 135)),
     ('Java_SpringBoot_Complete_Interview_Prep_Master_Guide_2.pdf', 'Master Guide 2 - LeetCode Patterns', 'dsa', (709, 717)),
@@ -537,7 +538,10 @@ def render_blocks(blocks):
             if b['src'] in seen_img:
                 continue
             seen_img.add(b['src'])
-            out.append(f'<figure><img loading="lazy" src="{b["src"]}" alt="Diagram from notes"></figure>')
+            cap = b.get('cap')
+            alt = html.escape(cap or 'Diagram from notes', quote=True)
+            fc = f'<figcaption>{html.escape(cap)}</figcaption>' if cap else ''
+            out.append(f'<figure><img loading="lazy" src="{b["src"]}" alt="{alt}">{fc}</figure>')
     flush_list()
     return '\n'.join(out)
 
@@ -630,6 +634,12 @@ def md_to_blocks(md):
                 i += 1
             blocks.append({'t': 'table', 'rows': rows})
             continue
+        elif re.fullmatch(r'!\[[^\]]*\]\([^)]+\)', s):
+            flush()
+            cap, src = re.fullmatch(r'!\[([^\]]*)\]\(([^)]+)\)', s).groups()
+            src = BOOK_FIGS.get(src[5:], '') if src.startswith('book:') else src
+            if src:
+                blocks.append({'t': 'img', 'src': src, 'cap': cap})
         elif s.startswith('- '):
             flush()
             blocks.append({'t': 'p', 'text': s[2:], 'list': True, 'bold': False})
@@ -646,18 +656,53 @@ def md_to_blocks(md):
     return blocks
 
 
+# Diagrams taken from the System Design Interview PDF in the notes folder: name -> (page, image xref)
+BOOK_PDF = 'System Design Interview by Alex Xu.pdf'
+BOOK_FIG_REFS = {
+    'scale': (31, 250), 'ratelimiter': (65, 455), 'hashring': (77, 536), 'kvread': (106, 736),
+    'snowflake': (115, 794), 'urlredirect': (129, 884), 'crawler': (136, 922), 'notify': (163, 1100),
+    'feedpublish': (171, 1147), 'feedread': (174, 1167), 'chat': (186, 1243), 'trie': (210, 1398),
+    'videoupload': (224, 1491), 'drive': (253, 1690),
+}
+BOOK_FIGS = {}
+
+
+def extract_book_figs():
+    path = os.path.join(NOTES, BOOK_PDF)
+    try:
+        import pymupdf
+    except ImportError:
+        print('pymupdf not installed (pip install pymupdf): system design diagrams skipped')
+        return
+    if not os.path.exists(path):
+        print('missing', BOOK_PDF)
+        return
+    doc = pymupdf.open(path)
+    for name, (page, xref) in BOOK_FIG_REFS.items():
+        pix = pymupdf.Pixmap(doc, xref)
+        if pix.n - pix.alpha > 3:
+            pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+        src = readers.save_web_image(pix.tobytes('png'), IMG, 'sd-' + name)
+        if src:
+            BOOK_FIGS[name] = src
+    print('system design diagrams:', len(BOOK_FIGS))
+
+
 def add_scenarios(questions, answers):
     from scenarios import SCENARIOS, EXPLAINERS
+    import more_kafka, more_micro, more_security, more_streams, more_sysdesign
+    extra = more_kafka.ITEMS + more_micro.ITEMS + more_security.ITEMS + more_streams.ITEMS + more_sysdesign.ITEMS
     out = []
-    for n, sc in enumerate(EXPLAINERS + SCENARIOS):
+    for n, sc in enumerate(EXPLAINERS + SCENARIOS + extra):
         blocks = md_to_blocks(sc['md'])
         hid = 'sc' + hashlib.md5(sc['q'].encode()).hexdigest()[:8]
         body = render_blocks(blocks)
         q = {'id': hid, 'q': sc['q'], 't': sc['topic'], 'k': 'q', 's': ['Scenario pack (added)'], 'm': 1,
              'c': int(any(b['t'] == 'code' for b in blocks)), 'tb': int(any(b['t'] == 'table' for b in blocks)),
-             'i': int('class="flow"' in body), 'x': plain(blocks, 360), 'sec': 'Scenario'}
+             'i': int('class="flow"' in body), 'x': re.sub(r'\*\*|`', '', plain(blocks, 360)).strip(), 'sec': 'Scenario'}
         if sc['q'].startswith('Scenario'):
             q['sc'] = 1
+            q['i'] = int(q['i'] or any(b['t'] == 'img' for b in blocks))
         else:
             q['s'] = ['Added explainer']
         if sc.get('anim'):
@@ -822,6 +867,7 @@ def main():
     questions.sort(key=lambda q: (q['k'] != 'q', q['o']))
     for q in questions:
         del q['o']
+    extract_book_figs()
     questions = add_scenarios(questions, answers)
     questions = add_explanations(questions, answers)
     add_animations(questions, answers)
