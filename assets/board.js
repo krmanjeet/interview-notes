@@ -519,20 +519,22 @@
 
   // ------------------------------------------------------------ open, close, stretch
   function topH() { return parseInt(getComputedStyle(document.documentElement).getPropertyValue('--top-h'), 10) || 60; }
+  var quiet = false; // the landing page keeps the board closed until it is asked for
+  function isOpen() { return pref.open && !quiet; }
   function layout() {
     var max = window.innerHeight - topH(), h = Math.round(Math.min(max, Math.max(Math.min(MIN_H, max), pref.h * window.innerHeight)));
-    root.hidden = !pref.open; fab.hidden = pref.open;
-    document.body.classList.toggle('board-open', pref.open);
-    document.documentElement.style.setProperty('--board-h', pref.open ? h + 'px' : '0px');
+    root.hidden = !isOpen(); fab.hidden = isOpen();
+    document.body.classList.toggle('board-open', isOpen());
+    document.documentElement.style.setProperty('--board-h', isOpen() ? h + 'px' : '0px');
     grip.setAttribute('aria-valuenow', Math.round(100 * h / window.innerHeight));
-    if (!pref.open) return;
+    if (!isOpen()) return;
     var r = stage.getBoundingClientRect(), d = window.devicePixelRatio || 1;
     if (r.width === W && r.height === H && d === dpr) return;
     W = r.width; H = r.height; dpr = d;
     [base, live].forEach(function (c) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); });
     drawNow();
   }
-  function toggle(on) { endText(); cancelOp(); pref.open = on === undefined ? !pref.open : on; savePref(); layout(); if (pref.open) refresh(); }
+  function toggle(on) { endText(); cancelOp(); pref.open = on === undefined ? !isOpen() : on; quiet = false; savePref(); layout(); if (pref.open) refresh(); }
   function full() { endText(); pref.h = pref.h > 0.8 ? 0.5 : 1; savePref(); layout(); }
   fab.addEventListener('click', function () { toggle(true); });
   grip.addEventListener('pointerdown', function (e) {
@@ -553,7 +555,7 @@
     if (/input|textarea|select/i.test(document.activeElement.tagName)) return;
     var c = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
     if (!c && !e.altKey && key === 'b') { toggle(); return; }
-    if (!pref.open || !ready) return;
+    if (!isOpen() || !ready) return;
     if (c && key === 'z') { e.preventDefault(); if (e.shiftKey) step(redo, undo); else step(undo, redo); }
     else if (c && key === 'y') { e.preventDefault(); step(redo, undo); }
     else if (!c && !e.altKey && { t: 1, p: 1, e: 1 }[key]) { pref.tool = { t: 'text', p: 'pen', e: 'erase' }[key]; savePref(); refresh(); }
@@ -580,10 +582,13 @@
   });
 
   window.NotesBoard = {
+    open: function () { toggle(true); },
+    // true hides the board without changing the saved open/closed choice
+    quiet: function (on) { if (quiet === on) return; endText(); cancelOp(); quiet = on; layout(); if (isOpen()) refresh(); },
     // open the board that belongs to a question
-    write: function (q) { if (!pref.open) toggle(true); show('q:' + q.id, q.q); },
+    write: function (q) { if (!isOpen()) toggle(true); show('q:' + q.id, q.q); },
     // practice moved to another question: switch too, but only if the board is already open
-    follow: function (q) { if (pref.open) show('q:' + q.id, q.q); },
+    follow: function (q) { if (isOpen()) show('q:' + q.id, q.q); },
     has: function (id) { return !!(boards['q:' + id] && !isEmpty(boards['q:' + id])); },
     download: download,
     exportAll: function () { endText(); return Object.keys(boards).map(function (id) { return boards[id]; }).filter(function (r) { return !isEmpty(r); }); },

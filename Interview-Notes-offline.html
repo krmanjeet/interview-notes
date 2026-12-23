@@ -359,6 +359,55 @@ a.btn:hover { text-decoration: none; }
 @media (max-width: 900px) { .bd-pick { width: 130px; } .rate-row { grid-template-columns: repeat(2, 1fr); } }
 @media print { .board, .bd-fab { display: none !important; } .board-open main { padding-bottom: 0; } }
 @media (min-width: 901px) { .bd-bar { flex-wrap: wrap; row-gap: 4px; overflow: visible; } .bd-end { position: static; } }
+
+/* ---------------------------------------------------------------- landing page: a question on a whiteboard, then plain lists */
+.landing main { margin-left: 0; max-width: none; padding-top: 0; }
+.lp { --hand: "Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Neue", cursive; max-width: 1120px; margin: 0 auto; }
+.lp section { padding: 40px 0 8px; }
+.lp h2 { margin: 0 0 14px; font-size: 22px; line-height: 1.3; }
+.lp .lp-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 56px; align-items: center; padding: 56px 0 32px; }
+.lp h1 { margin: 0; font-size: clamp(34px, 4.6vw, 54px); line-height: 1.08; letter-spacing: -.025em; font-weight: 700; text-wrap: balance; }
+.lp-hero > div > p:not([class]) { margin: 18px 0 26px; font-size: 17px; color: var(--text-2); max-width: 46ch; }
+.lp-cta { display: flex; flex-wrap: wrap; gap: 10px; }
+.lp-cta .btn { padding: 12px 20px; font-size: 16px; }
+.lp-cta .btn:hover { text-decoration: none; filter: brightness(1.06); }
+:root[data-theme="dark"] .lp-cta .btn:not(.secondary) { color: #14162a; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .lp-cta .btn:not(.secondary) { color: #14162a; } }
+.lp-board { display: flex; flex-direction: column; min-height: 340px; border: 1px solid var(--line); border-radius: 6px; background: linear-gradient(color-mix(in srgb, var(--line) 55%, transparent) 1px, transparent 1px) 0 -1px / 28px 28px, linear-gradient(90deg, color-mix(in srgb, var(--line) 55%, transparent) 1px, transparent 1px) -1px 0 / 28px 28px, var(--panel); box-shadow: 0 18px 40px -18px rgba(20, 30, 60, .35); }
+.lp-meta { margin: 0; padding: 20px 28px 0; font-size: 14px; color: var(--text-2); }
+.lp-q { flex: 1; display: grid; align-content: center; margin: 0; padding: 16px 28px 24px; font: 400 clamp(23px, 2.7vw, 32px)/1.45 var(--hand); color: var(--accent-text); overflow-wrap: anywhere; }
+.lp-tray { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 16px; background: var(--panel-2); border-top: 1px solid var(--line); border-radius: 0 0 5px 5px; }
+.lp-tray a, .lp-tray button { border: 0; background: none; font: 600 14px/1.4 var(--font); color: var(--text); padding: 10px 12px; border-radius: 6px; cursor: pointer; }
+.lp-tray a { color: var(--accent-text); }
+.lp-tray a:hover, .lp-tray button:hover { background: var(--line); text-decoration: none; }
+.lp-rows { border-top: 1px solid var(--line); }
+.lp-row { display: grid; grid-template-columns: 190px minmax(0, 1fr) auto; gap: 24px; align-items: baseline; width: 100%; padding: 16px 12px; border: 0; border-bottom: 1px solid var(--line); background: none; font: inherit; text-align: left; color: var(--text); cursor: pointer; }
+.lp-row:hover { background: var(--panel); text-decoration: none; }
+.lp-row b { font-size: 17px; }
+.lp-row > span { color: var(--text-2); }
+.lp-row em { font-style: normal; font-weight: 600; font-size: 14px; color: var(--accent-text); white-space: nowrap; }
+.lp kbd { font: 600 13px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 1px 7px; background: var(--panel); }
+.lp-tap { display: none; }
+.lp-topics { columns: 3; column-gap: 40px; }
+.lp-topics a { display: flex; justify-content: space-between; gap: 12px; break-inside: avoid; padding: 9px 12px; border-bottom: 1px solid var(--line); color: var(--text); }
+.lp-topics a:hover { background: var(--panel); color: var(--accent-text); text-decoration: none; }
+.lp-topics i { font-style: normal; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.lp-more { margin: 20px 0 0; color: var(--text-2); }
+.lp-foot { margin: 40px 0 0; padding-top: 18px; border-top: 1px solid var(--line); font-size: 14px; color: var(--text-2); }
+.lp a:focus-visible, .lp button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: none) { .lp-key { display: none; } .lp-tap { display: inline; } }
+@media (min-width: 901px) { .landing .sidebar { display: none; } }
+@media (max-width: 900px) {
+  .lp .lp-hero { grid-template-columns: minmax(0, 1fr); gap: 32px; padding: 32px 0 16px; }
+  .lp-board { min-height: 280px; }
+  .lp-topics { columns: 2; }
+}
+@media (max-width: 600px) {
+  .lp-row { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 14px 4px; }
+  .lp-row > span { grid-column: 1 / -1; grid-row: 2; }
+  .lp-topics { columns: 1; }
+  .lp-topics a { padding: 11px 4px; }
+}
 </style>
 <style>pre { line-height: 125%; }
 td.linenos .normal { color: #6e7681; background-color: #0d1117; padding-left: 5px; padding-right: 5px; }
@@ -471,7 +520,7 @@ span.linenos.special { color: #e6edf3; background-color: #6e7681; padding-left: 
 
 <div class="layout">
   <nav class="sidebar" id="sidebar" aria-label="Topics">
-    <a class="nav-item" href="#/" data-route="home"><span class="nav-ico">📊</span><span class="nav-name">Overview</span></a>
+    <a class="nav-item" href="#/overview" data-route="home"><span class="nav-ico">📊</span><span class="nav-name">Overview</span></a>
     <div class="nav-label">Prepare</div>
     <a class="nav-item" href="#/prep" data-route="prep"><span class="nav-ico">🎯</span><span class="nav-name">My plan</span></a>
     <a class="nav-item" href="#/practice" data-route="practice"><span class="nav-ico">🧠</span><span class="nav-name">Daily practice</span><span class="nav-count" id="dueCount"></span></a>
@@ -1487,20 +1536,22 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
 
   // ------------------------------------------------------------ open, close, stretch
   function topH() { return parseInt(getComputedStyle(document.documentElement).getPropertyValue('--top-h'), 10) || 60; }
+  var quiet = false; // the landing page keeps the board closed until it is asked for
+  function isOpen() { return pref.open && !quiet; }
   function layout() {
     var max = window.innerHeight - topH(), h = Math.round(Math.min(max, Math.max(Math.min(MIN_H, max), pref.h * window.innerHeight)));
-    root.hidden = !pref.open; fab.hidden = pref.open;
-    document.body.classList.toggle('board-open', pref.open);
-    document.documentElement.style.setProperty('--board-h', pref.open ? h + 'px' : '0px');
+    root.hidden = !isOpen(); fab.hidden = isOpen();
+    document.body.classList.toggle('board-open', isOpen());
+    document.documentElement.style.setProperty('--board-h', isOpen() ? h + 'px' : '0px');
     grip.setAttribute('aria-valuenow', Math.round(100 * h / window.innerHeight));
-    if (!pref.open) return;
+    if (!isOpen()) return;
     var r = stage.getBoundingClientRect(), d = window.devicePixelRatio || 1;
     if (r.width === W && r.height === H && d === dpr) return;
     W = r.width; H = r.height; dpr = d;
     [base, live].forEach(function (c) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); });
     drawNow();
   }
-  function toggle(on) { endText(); cancelOp(); pref.open = on === undefined ? !pref.open : on; savePref(); layout(); if (pref.open) refresh(); }
+  function toggle(on) { endText(); cancelOp(); pref.open = on === undefined ? !isOpen() : on; quiet = false; savePref(); layout(); if (pref.open) refresh(); }
   function full() { endText(); pref.h = pref.h > 0.8 ? 0.5 : 1; savePref(); layout(); }
   fab.addEventListener('click', function () { toggle(true); });
   grip.addEventListener('pointerdown', function (e) {
@@ -1521,7 +1572,7 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
     if (/input|textarea|select/i.test(document.activeElement.tagName)) return;
     var c = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
     if (!c && !e.altKey && key === 'b') { toggle(); return; }
-    if (!pref.open || !ready) return;
+    if (!isOpen() || !ready) return;
     if (c && key === 'z') { e.preventDefault(); if (e.shiftKey) step(redo, undo); else step(undo, redo); }
     else if (c && key === 'y') { e.preventDefault(); step(redo, undo); }
     else if (!c && !e.altKey && { t: 1, p: 1, e: 1 }[key]) { pref.tool = { t: 'text', p: 'pen', e: 'erase' }[key]; savePref(); refresh(); }
@@ -1548,10 +1599,13 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
   });
 
   window.NotesBoard = {
+    open: function () { toggle(true); },
+    // true hides the board without changing the saved open/closed choice
+    quiet: function (on) { if (quiet === on) return; endText(); cancelOp(); quiet = on; layout(); if (isOpen()) refresh(); },
     // open the board that belongs to a question
-    write: function (q) { if (!pref.open) toggle(true); show('q:' + q.id, q.q); },
+    write: function (q) { if (!isOpen()) toggle(true); show('q:' + q.id, q.q); },
     // practice moved to another question: switch too, but only if the board is already open
-    follow: function (q) { if (pref.open) show('q:' + q.id, q.q); },
+    follow: function (q) { if (isOpen()) show('q:' + q.id, q.q); },
     has: function (id) { return !!(boards['q:' + id] && !isEmpty(boards['q:' + id])); },
     download: download,
     exportAll: function () { endText(); return Object.keys(boards).map(function (id) { return boards[id]; }).filter(function (r) { return !isEmpty(r); }); },
@@ -1812,6 +1866,11 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
   }
   window.NotesPrep = {
     init: init,
+    // for the landing page; left is null when no date is set or it has passed
+    summary: function () {
+      var left = interviewDay() === null ? null : interviewDay() - today();
+      return { due: dueList().length, streak: streak(), left: left !== null && left >= 0 ? left : null };
+    },
     // returns true when the route belongs to this module
     view: function (parts) {
       if (parts[0] === 'practice') { view = 'practice'; viewPractice(parts[1] || ''); }
@@ -1980,7 +2039,7 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
     var done = list.filter(function (q) { return revised[q.id]; }).length;
     var vis = IDX.visuals.filter(function (v) { return v.t === slug; });
     main.innerHTML =
-      '<div class="crumbs"><a href="#/">Overview</a> / Topic</div>' +
+      '<div class="crumbs"><a href="#/overview">Overview</a> / Topic</div>' +
       '<div class="page-head"><div class="page-ico">' + t.icon + '</div><div><h1>' + esc(t.name) + '</h1><p>' + esc(t.desc) +
       '</p><p class="result-note">' + list.length + ' questions · ' + done + ' revised</p></div></div>' +
       (vis.length ? '<div class="topic-visuals"><div class="gallery">' + vis.map(visualFig).join('') + '</div></div>' : '') +
@@ -2059,7 +2118,7 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
     var q = BYID[id];
     if (!q) return viewHome();
     var t = TOPIC[q.t];
-    main.innerHTML = '<div class="crumbs"><a href="#/">Overview</a> / <a href="#/topic/' + q.t + '">' + esc(t.name) + '</a></div>' +
+    main.innerHTML = '<div class="crumbs"><a href="#/overview">Overview</a> / <a href="#/topic/' + q.t + '">' + esc(t.name) + '</a></div>' +
       '<div class="qlist">' + cardHTML(q, q.n + 1, { showTopic: true }) + '</div>' +
       '<div class="quiz-actions"><a class="btn secondary" href="#/topic/' + q.t + '">All ' + esc(t.name) + ' questions</a></div>';
     toggleCard(main.querySelector('.qcard'), true);
@@ -2126,6 +2185,45 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
   }
   function stat(n, label) { return '<div class="stat"><b>' + Number(n).toLocaleString() + '</b><span>' + label + '</span></div>'; }
 
+  // ------------------------------------------------------------ landing page
+  // short questions that came up more than once in the notes, so likely ones to be asked
+  var heroPool = Q.filter(function (q) { return q.m > 1 && q.q.length >= 28 && q.q.length <= 80 && /\?$/.test(q.q) && q.q.indexOf('`') < 0; });
+  if (!heroPool.length) heroPool = Q;
+  var heroQ = null;
+  function heroNext() {
+    var q;
+    do { q = heroPool[Math.floor(Math.random() * heroPool.length)]; } while (q === heroQ && heroPool.length > 1);
+    heroQ = q;
+    $('#lpQ').textContent = q.q;
+    $('#lpMeta').textContent = TOPIC[q.t].name + (q.m > 1 ? ', seen ' + q.m + ' times in your notes' : '');
+    $('#lpAnswer').href = '#/q/' + q.id;
+  }
+  function viewLanding() {
+    var s = IDX.stats, p = window.NotesPrep.summary();
+    var days = function (n) { return n + (n === 1 ? ' day' : ' days'); };
+    var row = function (attrs, name, text, note) {
+      var tag = attrs.indexOf('href') === 0 ? 'a' : 'button type="button"';
+      return '<' + tag + ' class="lp-row" ' + attrs + '><b>' + name + '</b><span>' + text + '</span><em>' + note + '</em></' + tag.split(' ')[0] + '>';
+    };
+    main.innerHTML = '<div class="lp">' +
+      '<section class="lp-hero"><div><h1>Say it out loud before they ask.</h1>' +
+      '<p>' + s.unique.toLocaleString() + ' Java full-stack interview questions from your own notes, each with its answer. Read them, practise them, and draw them out on a whiteboard.</p>' +
+      '<div class="lp-cta"><a class="btn" href="#/practice">' + (p.due ? 'Review ' + p.due + ' due question' + (p.due === 1 ? '' : 's') : 'Start daily practice') + '</a><a class="btn secondary" href="#/overview">Browse the notes</a></div></div>' +
+      '<div class="lp-board"><p class="lp-meta" id="lpMeta"></p><p class="lp-q" id="lpQ" aria-live="polite"></p>' +
+      '<div class="lp-tray"><a id="lpAnswer">See the answer</a><button type="button" data-act="hero-write">Answer on the board</button><button type="button" data-act="hero-next">Another question</button></div></div></section>' +
+      '<section><h2>Get ready</h2><div class="lp-rows">' +
+      row('href="#/practice"', 'Daily practice', 'Rate each answer. The ones you forget come back the same day.', p.streak ? days(p.streak) + ' in a row' : 'A few minutes a day') +
+      row('href="#/mock"', 'Mock interview', 'Random questions with a timer on each, then a report by topic.', 'Timed') +
+      row('data-act="board"', 'Whiteboard', 'Draw a system design or write out code. Each question can have its own board.', '<span class="lp-key">Press <kbd>B</kbd></span><span class="lp-tap">Open the board</span>') +
+      row('href="#/prep"', 'My plan', 'Your interview date, daily goal and weakest topics in one place.', p.left === null ? 'Set your date' : p.left ? days(p.left) + ' to go' : 'Interview today') +
+      '</div></section>' +
+      '<section><h2>Pick a topic</h2><div class="lp-topics">' +
+      TOPICS.map(function (t) { return '<a href="#/topic/' + t.slug + '"><span>' + esc(t.name) + '</span><i>' + t.n + '</i></a>'; }).join('') + '</div>' +
+      '<p class="lp-more">Or go by format: <a href="#/scenarios">scenario questions</a>, <a href="#/animations">animations</a>, <a href="#/visual">hand-drawn visual notes</a>, or <a href="#/quiz">one random question</a>.</p></section>' +
+      '<p class="lp-foot">Works offline. Your progress and boards are saved only in this browser. <a href="#/prep">Save a backup</a> to keep a copy.</p></div>';
+    heroNext();
+  }
+
   // ------------------------------------------------------------ nav
   function buildNav() {
     $('#topicNav').innerHTML = TOPICS.map(function (t) {
@@ -2156,6 +2254,8 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
     var h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
     var parts = h.split('/');
     document.body.classList.remove('nav-open');
+    document.body.classList.toggle('landing', !h);
+    if (window.NotesBoard) window.NotesBoard.quiet(!h);
     if (window.NotesPrep) window.NotesPrep.leave();
     if (parts[0] === 'search' && parts[1]) {
       var qq = parts.slice(1).join('/');
@@ -2165,7 +2265,8 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
       viewSearch(qq);
     } else {
       if (parts[0] !== 'search' && document.activeElement !== searchEl) { searchEl.value = ''; $('#searchClear').hidden = true; }
-      if (parts[0] === 'topic') { setActive('topic/' + parts[1]); viewTopic(parts[1]); }
+      if (!h) { setActive(''); viewLanding(); }
+      else if (parts[0] === 'topic') { setActive('topic/' + parts[1]); viewTopic(parts[1]); }
       else if (parts[0] === 'q') { setActive(''); viewQuestion(parts[1]); }
       else if (parts[0] === 'visual') { setActive('visual'); viewVisual(); }
       else if (parts[0] === 'revised') { setActive('revised'); viewRevised(); }
@@ -2189,16 +2290,16 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
     timer = setTimeout(function () {
       state.filter = 'all';
       if (v) history.replaceState(null, '', '#/search/' + encodeURIComponent(v));
-      else history.replaceState(null, '', '#/');
+      else history.replaceState(null, '', '#/overview');
       route();
     }, 180);
   });
-  $('#searchClear').addEventListener('click', function () { searchEl.value = ''; $('#searchClear').hidden = true; location.hash = '#/'; searchEl.focus(); });
+  $('#searchClear').addEventListener('click', function () { searchEl.value = ''; $('#searchClear').hidden = true; location.hash = '#/overview'; searchEl.focus(); });
   document.addEventListener('keydown', function (e) {
     if (e.key === '/' && document.activeElement !== searchEl && !/input|textarea/i.test(document.activeElement.tagName)) { e.preventDefault(); searchEl.focus(); searchEl.select(); }
     if (e.key === 'Escape') {
       if (!$('#lightbox').hidden) { $('#lightbox').hidden = true; return; }
-      if (document.activeElement === searchEl) { searchEl.value = ''; location.hash = '#/'; searchEl.blur(); }
+      if (document.activeElement === searchEl) { if (searchEl.value) { searchEl.value = ''; location.hash = '#/overview'; } searchEl.blur(); }
     }
   });
 
@@ -2231,6 +2332,9 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
         copyText(url, act, '🔗 Copied');
       } else if (a === 'reveal') { var c = main.querySelector('.qcard'); if (c) toggleCard(c, true); }
       else if (a === 'next') { viewQuiz(quizPool); }
+      else if (a === 'hero-next') heroNext();
+      else if (a === 'hero-write') { if (window.NotesBoard) window.NotesBoard.write(heroQ); }
+      else if (a === 'board') { if (window.NotesBoard) window.NotesBoard.open(); }
       return;
     }
     var cp = t.closest('.copy');

@@ -153,7 +153,7 @@
     var done = list.filter(function (q) { return revised[q.id]; }).length;
     var vis = IDX.visuals.filter(function (v) { return v.t === slug; });
     main.innerHTML =
-      '<div class="crumbs"><a href="#/">Overview</a> / Topic</div>' +
+      '<div class="crumbs"><a href="#/overview">Overview</a> / Topic</div>' +
       '<div class="page-head"><div class="page-ico">' + t.icon + '</div><div><h1>' + esc(t.name) + '</h1><p>' + esc(t.desc) +
       '</p><p class="result-note">' + list.length + ' questions · ' + done + ' revised</p></div></div>' +
       (vis.length ? '<div class="topic-visuals"><div class="gallery">' + vis.map(visualFig).join('') + '</div></div>' : '') +
@@ -232,7 +232,7 @@
     var q = BYID[id];
     if (!q) return viewHome();
     var t = TOPIC[q.t];
-    main.innerHTML = '<div class="crumbs"><a href="#/">Overview</a> / <a href="#/topic/' + q.t + '">' + esc(t.name) + '</a></div>' +
+    main.innerHTML = '<div class="crumbs"><a href="#/overview">Overview</a> / <a href="#/topic/' + q.t + '">' + esc(t.name) + '</a></div>' +
       '<div class="qlist">' + cardHTML(q, q.n + 1, { showTopic: true }) + '</div>' +
       '<div class="quiz-actions"><a class="btn secondary" href="#/topic/' + q.t + '">All ' + esc(t.name) + ' questions</a></div>';
     toggleCard(main.querySelector('.qcard'), true);
@@ -299,6 +299,45 @@
   }
   function stat(n, label) { return '<div class="stat"><b>' + Number(n).toLocaleString() + '</b><span>' + label + '</span></div>'; }
 
+  // ------------------------------------------------------------ landing page
+  // short questions that came up more than once in the notes, so likely ones to be asked
+  var heroPool = Q.filter(function (q) { return q.m > 1 && q.q.length >= 28 && q.q.length <= 80 && /\?$/.test(q.q) && q.q.indexOf('`') < 0; });
+  if (!heroPool.length) heroPool = Q;
+  var heroQ = null;
+  function heroNext() {
+    var q;
+    do { q = heroPool[Math.floor(Math.random() * heroPool.length)]; } while (q === heroQ && heroPool.length > 1);
+    heroQ = q;
+    $('#lpQ').textContent = q.q;
+    $('#lpMeta').textContent = TOPIC[q.t].name + (q.m > 1 ? ', seen ' + q.m + ' times in your notes' : '');
+    $('#lpAnswer').href = '#/q/' + q.id;
+  }
+  function viewLanding() {
+    var s = IDX.stats, p = window.NotesPrep.summary();
+    var days = function (n) { return n + (n === 1 ? ' day' : ' days'); };
+    var row = function (attrs, name, text, note) {
+      var tag = attrs.indexOf('href') === 0 ? 'a' : 'button type="button"';
+      return '<' + tag + ' class="lp-row" ' + attrs + '><b>' + name + '</b><span>' + text + '</span><em>' + note + '</em></' + tag.split(' ')[0] + '>';
+    };
+    main.innerHTML = '<div class="lp">' +
+      '<section class="lp-hero"><div><h1>Say it out loud before they ask.</h1>' +
+      '<p>' + s.unique.toLocaleString() + ' Java full-stack interview questions from your own notes, each with its answer. Read them, practise them, and draw them out on a whiteboard.</p>' +
+      '<div class="lp-cta"><a class="btn" href="#/practice">' + (p.due ? 'Review ' + p.due + ' due question' + (p.due === 1 ? '' : 's') : 'Start daily practice') + '</a><a class="btn secondary" href="#/overview">Browse the notes</a></div></div>' +
+      '<div class="lp-board"><p class="lp-meta" id="lpMeta"></p><p class="lp-q" id="lpQ" aria-live="polite"></p>' +
+      '<div class="lp-tray"><a id="lpAnswer">See the answer</a><button type="button" data-act="hero-write">Answer on the board</button><button type="button" data-act="hero-next">Another question</button></div></div></section>' +
+      '<section><h2>Get ready</h2><div class="lp-rows">' +
+      row('href="#/practice"', 'Daily practice', 'Rate each answer. The ones you forget come back the same day.', p.streak ? days(p.streak) + ' in a row' : 'A few minutes a day') +
+      row('href="#/mock"', 'Mock interview', 'Random questions with a timer on each, then a report by topic.', 'Timed') +
+      row('data-act="board"', 'Whiteboard', 'Draw a system design or write out code. Each question can have its own board.', '<span class="lp-key">Press <kbd>B</kbd></span><span class="lp-tap">Open the board</span>') +
+      row('href="#/prep"', 'My plan', 'Your interview date, daily goal and weakest topics in one place.', p.left === null ? 'Set your date' : p.left ? days(p.left) + ' to go' : 'Interview today') +
+      '</div></section>' +
+      '<section><h2>Pick a topic</h2><div class="lp-topics">' +
+      TOPICS.map(function (t) { return '<a href="#/topic/' + t.slug + '"><span>' + esc(t.name) + '</span><i>' + t.n + '</i></a>'; }).join('') + '</div>' +
+      '<p class="lp-more">Or go by format: <a href="#/scenarios">scenario questions</a>, <a href="#/animations">animations</a>, <a href="#/visual">hand-drawn visual notes</a>, or <a href="#/quiz">one random question</a>.</p></section>' +
+      '<p class="lp-foot">Works offline. Your progress and boards are saved only in this browser. <a href="#/prep">Save a backup</a> to keep a copy.</p></div>';
+    heroNext();
+  }
+
   // ------------------------------------------------------------ nav
   function buildNav() {
     $('#topicNav').innerHTML = TOPICS.map(function (t) {
@@ -329,6 +368,8 @@
     var h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
     var parts = h.split('/');
     document.body.classList.remove('nav-open');
+    document.body.classList.toggle('landing', !h);
+    if (window.NotesBoard) window.NotesBoard.quiet(!h);
     if (window.NotesPrep) window.NotesPrep.leave();
     if (parts[0] === 'search' && parts[1]) {
       var qq = parts.slice(1).join('/');
@@ -338,7 +379,8 @@
       viewSearch(qq);
     } else {
       if (parts[0] !== 'search' && document.activeElement !== searchEl) { searchEl.value = ''; $('#searchClear').hidden = true; }
-      if (parts[0] === 'topic') { setActive('topic/' + parts[1]); viewTopic(parts[1]); }
+      if (!h) { setActive(''); viewLanding(); }
+      else if (parts[0] === 'topic') { setActive('topic/' + parts[1]); viewTopic(parts[1]); }
       else if (parts[0] === 'q') { setActive(''); viewQuestion(parts[1]); }
       else if (parts[0] === 'visual') { setActive('visual'); viewVisual(); }
       else if (parts[0] === 'revised') { setActive('revised'); viewRevised(); }
@@ -362,16 +404,16 @@
     timer = setTimeout(function () {
       state.filter = 'all';
       if (v) history.replaceState(null, '', '#/search/' + encodeURIComponent(v));
-      else history.replaceState(null, '', '#/');
+      else history.replaceState(null, '', '#/overview');
       route();
     }, 180);
   });
-  $('#searchClear').addEventListener('click', function () { searchEl.value = ''; $('#searchClear').hidden = true; location.hash = '#/'; searchEl.focus(); });
+  $('#searchClear').addEventListener('click', function () { searchEl.value = ''; $('#searchClear').hidden = true; location.hash = '#/overview'; searchEl.focus(); });
   document.addEventListener('keydown', function (e) {
     if (e.key === '/' && document.activeElement !== searchEl && !/input|textarea/i.test(document.activeElement.tagName)) { e.preventDefault(); searchEl.focus(); searchEl.select(); }
     if (e.key === 'Escape') {
       if (!$('#lightbox').hidden) { $('#lightbox').hidden = true; return; }
-      if (document.activeElement === searchEl) { searchEl.value = ''; location.hash = '#/'; searchEl.blur(); }
+      if (document.activeElement === searchEl) { if (searchEl.value) { searchEl.value = ''; location.hash = '#/overview'; } searchEl.blur(); }
     }
   });
 
@@ -404,6 +446,9 @@
         copyText(url, act, '🔗 Copied');
       } else if (a === 'reveal') { var c = main.querySelector('.qcard'); if (c) toggleCard(c, true); }
       else if (a === 'next') { viewQuiz(quizPool); }
+      else if (a === 'hero-next') heroNext();
+      else if (a === 'hero-write') { if (window.NotesBoard) window.NotesBoard.write(heroQ); }
+      else if (a === 'board') { if (window.NotesBoard) window.NotesBoard.open(); }
       return;
     }
     var cp = t.closest('.copy');
