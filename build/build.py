@@ -721,6 +721,40 @@ def add_scenarios(questions, answers):
     return out + questions
 
 
+def add_documents(questions, answers):
+    """Questions from the documents in more_notes.py: new ones go after the other questions and before the
+    short notes; for a question that is already here, the fuller answer goes on top of the old one."""
+    import more_notes
+    new = []
+    for it in more_notes.ITEMS:
+        assert not any(q['q'] == it['q'] for q in questions), 'already in the notes: ' + it['q']
+        blocks = md_to_blocks(it['md'])
+        hid = 'dn' + hashlib.md5(it['q'].encode()).hexdigest()[:8]
+        body = render_blocks(blocks)
+        answers[it['topic']][hid] = body
+        new.append({'id': hid, 'q': it['q'], 't': it['topic'], 'k': 'q', 's': [it['src']], 'm': 1,
+                    'c': int(any(b['t'] == 'code' for b in blocks)), 'tb': int(any(b['t'] == 'table' for b in blocks)),
+                    'i': int('class="flow"' in body), 'x': re.sub(r'\*\*|`', '', plain(blocks, 360)).strip(), 'sec': it['src']})
+    skipped = 0
+    for it in more_notes.UPDATES:
+        q = next(q for q in questions if q['q'] == it['q'])
+        if q.get('ex'):          # already has a clear explanation
+            skipped += 1
+            continue
+        blocks = md_to_blocks(it['md'])
+        old = answers[q['t']][q['id']]
+        answers[q['t']][q['id']] = ('<div class="explain"><div class="explain-h">Clear explanation</div>' + render_blocks(blocks) + '</div>'
+                                    '\n<div class="notes-h">From your notes</div>\n' + old)
+        q['ex'] = 1
+        q['c'] = int(q['c'] or any(b['t'] == 'code' for b in blocks))
+        q['tb'] = int(q['tb'] or any(b['t'] == 'table' for b in blocks))
+        q['x'] = re.sub(r'\*\*|`', '', plain(blocks, 360)).strip()
+        q['s'] = q['s'] + [it['src']]
+    print(f'documents: {len(new)} new questions, {len(more_notes.UPDATES) - skipped} fuller answers, {skipped} already explained')
+    main_part = [q for q in questions if q['k'] == 'q']
+    return main_part + new + [q for q in questions if q['k'] != 'q']
+
+
 def add_explanations(questions, answers):
     """Attach a clear, interview-ready explanation on top of matching questions
     (your own notes stay underneath). Entries that match nothing become new questions."""
@@ -878,7 +912,12 @@ def main():
     extract_book_figs()
     questions = add_scenarios(questions, answers)
     questions = add_explanations(questions, answers)
+    questions = add_documents(questions, answers)
     add_animations(questions, answers)
+
+    import more_notes
+    src_stats += [{'label': label, 'file': '', 'found': n} for label, n in more_notes.SOURCES]
+    raw = len(all_entries) + sum(n for _, n in more_notes.SOURCES)
 
     # visual notes
     vis = []
@@ -899,10 +938,10 @@ def main():
     topics = [{'slug': t['slug'], 'name': t['name'], 'icon': t['icon'], 'n': topic_counts.get(t['slug'], 0), 'desc': t['desc']}
               for t in TOPICS if topic_counts.get(t['slug'], 0)]
     stats = {
-        'raw': len(all_entries), 'unique': len(questions), 'merged': len(all_entries) - len(questions),
+        'raw': raw, 'unique': len(questions), 'merged': raw - len(questions),
         'code': sum(q['c'] for q in questions), 'tables': sum(q['tb'] for q in questions),
         'visual': sum(q['i'] for q in questions) + len(vis), 'sources': src_stats,
-        'files': len({s[0] for s in SOURCES}),
+        'files': len({s[0] for s in SOURCES}) + len(more_notes.SOURCES),
         'scenarios': sum(1 for q in questions if q.get('sc')),
         'animated': sum(1 for q in questions if q.get('an')),
         'explained': sum(1 for q in questions if q.get('ex')),

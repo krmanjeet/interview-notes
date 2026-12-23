@@ -92,6 +92,8 @@ Rebuild it after `python build/build.py` with: `python build/standalone.py`.
 
 ## Scenario questions and animations
 
+- The Kafka, React and REST API documents added in December 2026 live in `build/more_notes.py`: 131 new questions,
+  and 30 fuller answers for questions that were already here. The other 73 of their 232 questions were already answered well.
 - Scenario questions and the extra explainers live in `build/scenarios.py` (sidebar: Scenario questions).
 - Animations live in `assets/anim.js` (sidebar: Animations). `ANIM_RULES` in `build/build.py`
   attaches them to matching answers.
