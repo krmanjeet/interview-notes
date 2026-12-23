@@ -241,6 +241,11 @@
   }
   window.NotesPrep = {
     init: init,
+    // for the landing page; left is null when no date is set or it has passed
+    summary: function () {
+      var left = interviewDay() === null ? null : interviewDay() - today();
+      return { due: dueList().length, streak: streak(), left: left !== null && left >= 0 ? left : null };
+    },
     // returns true when the route belongs to this module
     view: function (parts) {
       if (parts[0] === 'practice') { view = 'practice'; viewPractice(parts[1] || ''); }

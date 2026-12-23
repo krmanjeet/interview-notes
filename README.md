@@ -14,9 +14,13 @@ Tips:
 - "Quiz me" shows a random question; answer it aloud, then reveal the notes.
 - The ◐ button switches between light and dark mode.
 
+The first screen is a landing page: a question to try, the ways to prepare, and every topic.
+The charts and totals are under "Overview" (`#/overview`). The logo always leads back to the landing page.
+
 ## Board
 
 A whiteboard sits in the bottom half of the screen (press `B` to hide or show it).
+On the landing page it stays closed until you open it.
 - Drag its top edge to stretch it; double-click the edge for full or half screen.
 - Write with a pen, finger or mouse, or press `T` and click to type. The page has no end: scroll it with the
   mouse wheel or two fingers, and pinch or Ctrl + wheel to zoom.
