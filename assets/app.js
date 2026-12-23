@@ -93,6 +93,7 @@
       body.innerHTML = '<div class="answer">' + (html || '<p>Answer not found.</p>') + '</div>' +
         '<div class="qactions"><span class="src">From: ' + q.s.map(esc).join(' · ') + '</span>' +
         '<button class="small-btn star' + (revised[q.id] ? ' on' : '') + '" data-act="star">' + (revised[q.id] ? '✓ Revised' : '☆ Mark revised') + '</button>' +
+        '<button class="small-btn" data-act="write">✍️ ' + (window.NotesBoard && window.NotesBoard.has(q.id) ? 'My board' : 'Write notes') + '</button>' +
         '<button class="small-btn" data-act="link">🔗 Copy link</button></div>';
       if (window.NotesAnim) window.NotesAnim.mountAll(body);
     });
@@ -103,7 +104,7 @@
     var isOpen = open !== undefined ? open : !card.classList.contains('open');
     card.classList.toggle('open', isOpen);
     card.querySelector('.qhead').setAttribute('aria-expanded', isOpen);
-    if (isOpen) fillBody(card, q);
+    if (isOpen) { fillBody(card, q); card.dispatchEvent(new CustomEvent('qopen', { bubbles: true })); }
   }
 
   // ------------------------------------------------------------ filters
@@ -244,8 +245,8 @@
     main.innerHTML = '<div class="quiz"><div class="page-head"><div class="page-ico">🎲</div><div><h1>Quiz me</h1><p>Read the question, answer it out loud, then reveal the notes.</p></div></div>' +
       '<div class="toolbar"><button class="chip' + (!topic ? ' on' : '') + '" data-quiz="">All topics</button>' +
       TOPICS.map(function (t) { return '<button class="chip' + (topic === t.slug ? ' on' : '') + '" data-quiz="' + t.slug + '">' + t.icon + ' ' + esc(t.name) + '</button>'; }).join('') + '</div>' +
-      '<div class="qlist">' + cardHTML(q, '?', { showTopic: true }) + '</div>' +
-      '<div class="quiz-actions"><button class="btn" data-act="reveal">Reveal answer</button><button class="btn secondary" data-act="next">Next question →</button></div></div>';
+      '<div class="qlist hide-snip">' + cardHTML(q, '?', { showTopic: true }) + '</div>' +
+      '<div class="quiz-actions"><button class="btn secondary" data-act="write">✍️ Write my answer</button><button class="btn" data-act="reveal">Reveal answer</button><button class="btn secondary" data-act="next">Next question →</button></div></div>';
     quizPool = topic || '';
   }
 
@@ -279,7 +280,7 @@
     var mixMax = s.unique;
     main.innerHTML =
       '<section class="hero"><h1>Interview questions & answers</h1><p>Every question from your notes folder, grouped by topic. Duplicate questions that appeared in several documents were merged into one card, with the extra answers kept underneath.</p>' +
-      '<div class="hero-actions"><a class="hbtn" href="#/animations">🎬 Animations</a><a class="hbtn" href="#/scenarios">🧭 Scenario questions</a><a class="hbtn" href="#/quiz">🎲 Quiz me</a><a class="hbtn" href="#/visual">🖼️ Visual notes</a><a class="hbtn" href="#/topic/' + sorted[0].slug + '">Start with ' + esc(sorted[0].name) + ' →</a></div></section>' +
+      '<div class="hero-actions"><a class="hbtn" href="#/practice">🧠 Daily practice</a><a class="hbtn" href="#/mock">⏱️ Mock interview</a><a class="hbtn" href="#/prep">🎯 My plan</a><a class="hbtn" href="#/animations">🎬 Animations</a><a class="hbtn" href="#/scenarios">🧭 Scenario questions</a><a class="hbtn" href="#/quiz">🎲 Quiz me</a><a class="hbtn" href="#/visual">🖼️ Visual notes</a><a class="hbtn" href="#/topic/' + sorted[0].slug + '">Start with ' + esc(sorted[0].name) + ' →</a></div></section>' +
       '<div class="stats">' +
       stat(s.unique, 'unique questions') + stat(s.raw, 'question entries found') + stat(s.merged, 'duplicates merged') +
       stat(TOPICS.length, 'topics') + stat(s.code, 'with code examples') + stat(s.scenarios || 0, 'scenario questions') + stat(s.animated || 0, 'with animations') + stat(doneTotal, 'marked revised') + '</div>' +
@@ -328,6 +329,7 @@
     var h = decodeURIComponent(location.hash.replace(/^#\/?/, ''));
     var parts = h.split('/');
     document.body.classList.remove('nav-open');
+    if (window.NotesPrep) window.NotesPrep.leave();
     if (parts[0] === 'search' && parts[1]) {
       var qq = parts.slice(1).join('/');
       if (searchEl.value !== qq) searchEl.value = qq;
@@ -343,6 +345,7 @@
       else if (parts[0] === 'scenarios') { setActive('scenarios'); viewScenarios(); }
       else if (parts[0] === 'animations') { setActive('animations'); viewAnimations(parts[1]); }
       else if (parts[0] === 'quiz') { setActive(''); viewQuiz(parts[1] || ''); }
+      else if (window.NotesPrep && window.NotesPrep.view(parts)) setActive(parts[0]);
       else { setActive('home'); viewHome(); }
     }
     if (!h.startsWith('search')) window.scrollTo(0, 0);
@@ -393,6 +396,9 @@
         card.classList.toggle('revised', !!revised[id]);
         act.classList.toggle('on', !!revised[id]);
         act.textContent = revised[id] ? '✓ Revised' : '☆ Mark revised';
+      } else if (a === 'write') {
+        var wc = card || main.querySelector('.qcard');
+        if (window.NotesBoard && wc) window.NotesBoard.write(BYID[wc.dataset.id]);
       } else if (a === 'link') {
         var url = location.href.split('#')[0] + '#/q/' + card.dataset.id;
         copyText(url, act, '🔗 Copied');
@@ -433,5 +439,10 @@
   $('#scrim').addEventListener('click', function () { document.body.classList.remove('nav-open'); });
 
   buildNav();
+  if (window.NotesPrep) window.NotesPrep.init({
+    Q: Q, BYID: BYID, TOPICS: TOPICS, TOPIC: TOPIC, main: main, esc: esc, cardHTML: cardHTML, toggleCard: toggleCard,
+    getRevised: function () { return revised; },
+    setRevised: function (r) { revised = r; saveRevised(); }
+  });
   route();
 })();

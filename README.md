@@ -14,6 +14,26 @@ Tips:
 - "Quiz me" shows a random question; answer it aloud, then reveal the notes.
 - The ◐ button switches between light and dark mode.
 
+## Board
+
+A whiteboard sits in the bottom half of the screen (press `B` to hide or show it).
+- Drag its top edge to stretch it; double-click the edge for full or half screen.
+- Write with a pen, finger or mouse, or press `T` and click to type. The page has no end: scroll it with the
+  mouse wheel or two fingers, and pinch or Ctrl + wheel to zoom.
+- After the first pen contact, fingers and palm only scroll. The ☝️ button turns finger drawing back on.
+- "Write notes" on a question opens a separate board for that question. The list on the left of the toolbar switches boards.
+- White, black or green board; grid, lines or plain; pages; undo; image export; STAR, system design and coding templates.
+
+## Interview preparation
+
+- **My plan**: interview date, daily goal, streak, weakest topics, and backup.
+- **Daily practice**: rate each answer; forgotten questions come back the same day, known ones later,
+  and always before the interview date.
+- **Mock interview**: random questions with a timer for each, then a report by topic.
+
+Boards and progress are stored only in the browser you use. Use "Save backup" on the My plan page to keep a copy
+or to move them to another device.
+
 ## What is inside
 
 - Questions are grouped into 23 topics. When the same question appeared in several documents,
