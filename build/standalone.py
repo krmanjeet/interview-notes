@@ -29,7 +29,7 @@ for f in sorted(os.listdir(os.path.join(ROOT, 'data'))):
         pre.append(inline_imgs(rd('data/' + f)))
 html = html.replace('<script src="data/index.js"></script>',
                     '<script>' + safe(inline_imgs(rd('data/index.js'))) + '</script>\n<script>' + safe('\n'.join(pre)) + '</script>')
-for f in ('anim', 'board', 'prep', 'app'):
+for f in ('anim', 'board', 'prep', 'tutorials', 'video', 'app'):
     html = html.replace('<script src="assets/%s.js"></script>' % f, '<script>' + safe(rd('assets/%s.js' % f)) + '</script>')
 assert 'src="assets/' not in html and 'src="data/' not in html
 out = os.path.join(ROOT, 'Interview-Notes-offline.html')

@@ -709,6 +709,14 @@ def add_scenarios(questions, answers):
             q['an'] = sc['anim']
         answers[sc['topic']][hid] = body
         out.append(q)
+    # extra DSA problems go after the ones from the notes
+    import more_dsa
+    for it in more_dsa.ITEMS:
+        blocks = md_to_blocks(it['md'])
+        hid = 'ds' + hashlib.md5(it['q'].encode()).hexdigest()[:8]
+        answers[it['topic']][hid] = render_blocks(blocks)
+        questions.append({'id': hid, 'q': it['q'], 't': it['topic'], 'k': 'q', 's': ['DSA problem pack (added)'], 'm': 1,
+                          'c': 1, 'tb': 0, 'i': 0, 'x': re.sub(r'\*\*|`', '', plain(blocks, 360)).strip(), 'sec': 'DSA problem pack'})
     # scenarios first inside each topic
     return out + questions
 
