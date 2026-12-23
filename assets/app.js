@@ -8,6 +8,7 @@
   var BYID = {};
   Q.forEach(function (q, i) {
     q.n = i;
+    if (window.NotesTutorials) window.NotesTutorials.tag(q);
     BYID[q.id] = q;
     q._hay = (q.q + ' ' + q.x + ' ' + (q.sec || '') + ' ' + (TOPIC[q.t] ? TOPIC[q.t].name : '')).toLowerCase();
     q._title = q.q.toLowerCase();
@@ -18,7 +19,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var main = $('#main');
   var searchEl = $('#search');
-  var state = { filter: 'all', query: '' };
+  var state = { filter: 'all', query: '', level: '', popular: false };
 
   // ------------------------------------------------------------ storage
   var STAR_KEY = 'notes-revised';
@@ -56,8 +57,13 @@
   function fmtTitle(q) {
     return esc(q.q).replace(/`([^`]+)`/g, '<code>$1</code>');
   }
+  var LEVEL = { E: 'Easy', M: 'Medium', H: 'Hard' };
+  function hasVideo(q) { return !!q.vids && q.vids.some(function (v) { return v.id; }); }
   function badges(q, showTopic) {
     var b = [];
+    if (hasVideo(q)) b.push('<button type="button" class="badge vid-open" data-act="video">▶ Watch</button>');
+    if (q.lvl) b.push('<span class="badge lvl-' + q.lvl + '">' + LEVEL[q.lvl] + '</span>');
+    if (q.pop) b.push('<span class="badge popular" title="On the Blind 75 list">Popular</span>');
     if (showTopic && TOPIC[q.t]) b.push('<span class="badge topic">' + TOPIC[q.t].icon + ' ' + esc(TOPIC[q.t].name) + '</span>');
     if (q.sc) b.push('<span class="badge scen">scenario</span>');
     if (q.ex) b.push('<span class="badge expl">explained</span>');
@@ -90,7 +96,9 @@
     loadTopic(q.t, function (map) {
       var html = map && map[q.id];
       body.dataset.filled = '1';
-      body.innerHTML = '<div class="answer">' + (html || '<p>Answer not found.</p>') + '</div>' +
+      body.innerHTML = (hasVideo(q) ? '<div class="vid-row"><span>Watch it explained</span>' + q.vids.map(function (v, i) {
+        return v.id ? '<button type="button" class="small-btn" data-act="video" data-tab="' + i + '">▶ ' + esc(v.tab) + '</button>' : '';
+      }).join('') + '</div>' : '') + '<div class="answer">' + (html || '<p>Answer not found.</p>') + '</div>' +
         '<div class="qactions"><span class="src">From: ' + q.s.map(esc).join(' · ') + '</span>' +
         '<button class="small-btn star' + (revised[q.id] ? ' on' : '') + '" data-act="star">' + (revised[q.id] ? '✓ Revised' : '☆ Mark revised') + '</button>' +
         '<button class="small-btn" data-act="write">✍️ ' + (window.NotesBoard && window.NotesBoard.has(q.id) ? 'My board' : 'Write notes') + '</button>' +
@@ -112,6 +120,15 @@
     ['all', 'All'], ['sc', 'Scenario'], ['an', 'Animated'], ['ex', 'Explained'], ['q', 'Questions'], ['n', 'Concept notes'], ['code', 'Has code'], ['table', 'Has table'],
     ['diagram', 'Has diagram'], ['merged', 'Merged duplicates'], ['todo', 'Not revised']
   ];
+  // the level row is only shown on the DSA page, so it only filters there
+  function passLevel(q) { return (!state.level || q.lvl === state.level) && (!state.popular || q.pop); }
+  function levelHTML(list) {
+    var n = function (f) { return ' <i>' + list.filter(f).length + '</i>'; };
+    var chip = function (key, name, on, count) { return '<button class="chip' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-level="' + key + '">' + name + count + '</button>'; };
+    return '<div class="toolbar levels" role="group" aria-label="Level">' + chip('', 'All levels', !state.level && !state.popular, '') +
+      ['E', 'M', 'H'].map(function (l) { return chip(l, LEVEL[l], state.level === l, n(function (q) { return q.lvl === l; })); }).join('') +
+      chip('pop', '★ Popular', state.popular, n(function (q) { return q.pop; })) + '</div>';
+  }
   function passFilter(q) {
     switch (state.filter) {
       case 'sc': return !!q.sc;
@@ -139,7 +156,8 @@
 
   function renderList(list, opts) {
     var shown = list.filter(passFilter);
-    var html = toolbarHTML(shown.length, list.length);
+    if (opts.levels) shown = shown.filter(passLevel);
+    var html = (opts.levels ? levelHTML(list) : '') + toolbarHTML(shown.length, list.length);
     if (!shown.length) return html + '<div class="empty">No questions match this filter.</div>';
     html += '<div class="qlist">' + shown.slice(0, LIST_LIMIT).map(function (q, i) { return cardHTML(q, i + 1, opts); }).join('') + '</div>';
     if (shown.length > LIST_LIMIT) html += '<p class="result-note">Showing the first ' + LIST_LIMIT + '. Narrow your search to see more.</p>';
@@ -157,7 +175,7 @@
       '<div class="page-head"><div class="page-ico">' + t.icon + '</div><div><h1>' + esc(t.name) + '</h1><p>' + esc(t.desc) +
       '</p><p class="result-note">' + list.length + ' questions · ' + done + ' revised</p></div></div>' +
       (vis.length ? '<div class="topic-visuals"><div class="gallery">' + vis.map(visualFig).join('') + '</div></div>' : '') +
-      renderList(list, {});
+      renderList(list, { levels: slug === 'dsa' });
     loadTopic(slug, function () {});
   }
 
@@ -189,6 +207,18 @@
     window.NotesAnim.mountAll(main);
   }
 
+  function guideButtons(g) {
+    return g.videos.map(function (v, i) { return '<button type="button" class="small-btn" data-act="video" data-guide="' + g.id + '" data-tab="' + i + '">▶ ' + esc(v.tab) + '</button>'; }).join('');
+  }
+  function viewTutorials() {
+    var dsa = (byTopic.dsa || []).filter(hasVideo).length, aws = (byTopic.aws || []).filter(hasVideo).length;
+    main.innerHTML = '<div class="page-head"><div class="page-ico">📺</div><div><h1>Video tutorials</h1><p>Videos play next to your notes. Drag the window anywhere, or stretch it by its edges.</p></div></div>' +
+      '<div class="guides">' + window.NotesTutorials.guides.map(function (g) {
+        return '<section class="guide g-' + g.id + '"><h2>' + esc(g.name) + '</h2><p class="guide-by">' + (g.topic ? 'By ' : 'Official videos by ') + esc(g.by) + '</p><p>' + esc(g.text) + '</p><div class="guide-b">' + guideButtons(g) + '</div>' +
+          (g.topic ? '<a href="#/topic/' + g.topic + '">' + aws + ' AWS questions have a lesson</a>' : '') + '</section>';
+      }).join('') +
+      '<section class="guide g-dsa"><h2>DSA problems</h2><p class="guide-by">By Love Babbar, Apna College and NeetCode (English)</p><p>Open a problem and switch teachers with the tabs.</p><a class="btn" href="#/topic/dsa">Open ' + dsa + ' problems with videos</a></section></div>';
+  }
   function viewRevised() {
     var list = Q.filter(function (q) { return revised[q.id]; });
     main.innerHTML = '<div class="page-head"><div class="page-ico">⭐</div><div><h1>Marked as revised</h1><p>Questions you ticked with “Mark revised”. Saved in this browser only.</p></div></div>' +
@@ -315,26 +345,36 @@
   function viewLanding() {
     var s = IDX.stats, p = window.NotesPrep.summary();
     var days = function (n) { return n + (n === 1 ? ' day' : ' days'); };
-    var row = function (attrs, name, text, note) {
-      var tag = attrs.indexOf('href') === 0 ? 'a' : 'button type="button"';
-      return '<' + tag + ' class="lp-row" ' + attrs + '><b>' + name + '</b><span>' + text + '</span><em>' + note + '</em></' + tag.split(' ')[0] + '>';
+    var dsa = byTopic.dsa || [], vids = Q.filter(hasVideo).length;
+    var tool = function (attrs, cls, ico, name, text, note) {
+      var tag = attrs.indexOf('href') === 0 ? 'a' : 'button';
+      return '<' + tag + (tag === 'button' ? ' type="button"' : '') + ' class="lp-tool ' + cls + '" ' + attrs + '><span class="lp-ico" aria-hidden="true">' + ico + '</span><b>' + name + '</b><span>' + text + '</span><em>' + note + '</em></' + tag + '>';
     };
     main.innerHTML = '<div class="lp">' +
-      '<section class="lp-hero"><div><h1>Say it out loud before they ask.</h1>' +
-      '<p>' + s.unique.toLocaleString() + ' Java full-stack interview questions from your own notes, each with its answer. Read them, practise them, and draw them out on a whiteboard.</p>' +
-      '<div class="lp-cta"><a class="btn" href="#/practice">' + (p.due ? 'Review ' + p.due + ' due question' + (p.due === 1 ? '' : 's') : 'Start daily practice') + '</a><a class="btn secondary" href="#/overview">Browse the notes</a></div></div>' +
+      '<section class="lp-hero"><div class="lp-in"><div class="lp-say"><h1>Say it out loud <span class="lp-mark">before they ask.<svg viewBox="0 0 300 14" preserveAspectRatio="none" aria-hidden="true"><path d="M3 9C60 3 118 4 170 7s90 3 127-3"/></svg></span></h1>' +
+      '<p>' + s.unique.toLocaleString() + ' Java full-stack interview questions, each with its answer. Read them, watch them explained, and practise until they stick.</p>' +
+      '<div class="lp-cta"><a class="btn lp-go" href="#/practice">' + (p.due ? 'Review ' + p.due + ' due question' + (p.due === 1 ? '' : 's') : 'Start daily practice') + '</a><a class="btn lp-ghost" href="#/overview">Browse the notes</a></div></div>' +
       '<div class="lp-board"><p class="lp-meta" id="lpMeta"></p><p class="lp-q" id="lpQ" aria-live="polite"></p>' +
-      '<div class="lp-tray"><a id="lpAnswer">See the answer</a><button type="button" data-act="hero-write">Answer on the board</button><button type="button" data-act="hero-next">Another question</button></div></div></section>' +
-      '<section><h2>Get ready</h2><div class="lp-rows">' +
-      row('href="#/practice"', 'Daily practice', 'Rate each answer. The ones you forget come back the same day.', p.streak ? days(p.streak) + ' in a row' : 'A few minutes a day') +
-      row('href="#/mock"', 'Mock interview', 'Random questions with a timer on each, then a report by topic.', 'Timed') +
-      row('data-act="board"', 'Whiteboard', 'Draw a system design or write out code. Each question can have its own board.', '<span class="lp-key">Press <kbd>B</kbd></span><span class="lp-tap">Open the board</span>') +
-      row('href="#/prep"', 'My plan', 'Your interview date, daily goal and weakest topics in one place.', p.left === null ? 'Set your date' : p.left ? days(p.left) + ' to go' : 'Interview today') +
+      '<div class="lp-tray"><a id="lpAnswer">See the answer</a><button type="button" data-act="hero-write">Answer on the board</button><button type="button" data-act="hero-next">Another question</button></div></div></div></section>' +
+      '<section><h2>Get ready</h2><div class="lp-tools">' +
+      tool('href="#/practice"', 'n1', '🧠', 'Daily practice', 'Rate each answer. The ones you forget come back the same day.', p.streak ? days(p.streak) + ' in a row' : 'A few minutes a day') +
+      tool('href="#/mock"', 'n2', '⏱️', 'Mock interview', 'Random questions with a timer on each, then a report by topic.', 'Timed') +
+      tool('data-act="board"', 'n3', '✍️', 'Whiteboard', 'Draw a system design or write out code. Each question can have its own board.', '<span class="lp-key">Press <kbd>B</kbd></span><span class="lp-tap">Open the board</span>') +
+      tool('href="#/prep"', 'n4', '🎯', 'My plan', 'Your interview date, daily goal and weakest topics in one place.', p.left === null ? 'Set your date' : p.left ? days(p.left) + ' to go' : 'Interview today') +
       '</div></section>' +
+      '<section class="lp-watch"><div><h2>Watch it explained</h2><p>' + vids + ' questions come with a video that plays beside the answer. For DSA you choose the teacher.</p>' +
+      '<p class="lp-links"><a href="#/tutorials">All tutorials</a> including ChatGPT, Claude and AWS</p></div>' +
+      '<div class="lp-dsa"><b>' + dsa.length + ' DSA questions</b><div class="lp-levels">' +
+      [['E', 'Easy'], ['M', 'Medium'], ['pop', 'Popular']].map(function (l) {
+        var n = dsa.filter(function (q) { return l[0] === 'pop' ? q.pop : q.lvl === l[0]; }).length;
+        return '<button type="button" class="lp-l' + l[0] + '" data-act="dsa" data-lv="' + l[0] + '"><b>' + n + '</b>' + l[1] + '</button>';
+      }).join('') + '</div><span>Love Babbar, Apna College, NeetCode</span></div></section>' +
       '<section><h2>Pick a topic</h2><div class="lp-topics">' +
-      TOPICS.map(function (t) { return '<a href="#/topic/' + t.slug + '"><span>' + esc(t.name) + '</span><i>' + t.n + '</i></a>'; }).join('') + '</div>' +
-      '<p class="lp-more">Or go by format: <a href="#/scenarios">scenario questions</a>, <a href="#/animations">animations</a>, <a href="#/visual">hand-drawn visual notes</a>, or <a href="#/quiz">one random question</a>.</p></section>' +
-      '<p class="lp-foot">Works offline. Your progress and boards are saved only in this browser. <a href="#/prep">Save a backup</a> to keep a copy.</p></div>';
+      TOPICS.map(function (t) {
+        var done = (byTopic[t.slug] || []).filter(function (q) { return revised[q.id]; }).length;
+        return '<a href="#/topic/' + t.slug + '"><span class="lp-ti" aria-hidden="true">' + t.icon + '</span><span><b>' + esc(t.name) + '</b><small>' + t.n + ' questions' + (done ? ', ' + done + ' revised' : '') + '</small></span></a>';
+      }).join('') + '</div>' +
+      '<p class="lp-more">Or go by format: <a href="#/scenarios">scenario questions</a>, <a href="#/animations">animations</a>, <a href="#/visual">hand-drawn visual notes</a>, or <a href="#/quiz">one random question</a>.</p></section></div>';
     heroNext();
   }
 
@@ -383,6 +423,7 @@
       else if (parts[0] === 'topic') { setActive('topic/' + parts[1]); viewTopic(parts[1]); }
       else if (parts[0] === 'q') { setActive(''); viewQuestion(parts[1]); }
       else if (parts[0] === 'visual') { setActive('visual'); viewVisual(); }
+      else if (parts[0] === 'tutorials') { setActive('tutorials'); viewTutorials(); }
       else if (parts[0] === 'revised') { setActive('revised'); viewRevised(); }
       else if (parts[0] === 'scenarios') { setActive('scenarios'); viewScenarios(); }
       else if (parts[0] === 'animations') { setActive('animations'); viewAnimations(parts[1]); }
@@ -419,10 +460,26 @@
 
   main.addEventListener('click', function (e) {
     var t = e.target;
+    var vb = t.closest('[data-act="video"]');
+    if (vb) {
+      var g = vb.dataset.guide && window.NotesTutorials.guides.filter(function (x) { return x.id === vb.dataset.guide; })[0];
+      var vq = g ? { q: g.name + ' tutorials', vids: g.videos } : BYID[vb.closest('.qcard').dataset.id];
+      window.NotesVideo.open(vq.q, vq.vids, vb.dataset.tab === undefined ? undefined : +vb.dataset.tab);
+      return;
+    }
     var head = t.closest('.qhead');
     if (head) { toggleCard(head.parentNode); return; }
     var chip = t.closest('[data-filter]');
     if (chip) { state.filter = chip.dataset.filter; route(); return; }
+    var lv = t.closest('[data-level]');
+    if (lv) {
+      var l = lv.dataset.level;
+      if (!l) { state.level = ''; state.popular = false; }
+      else if (l === 'pop') state.popular = !state.popular;
+      else state.level = state.level === l ? '' : l;
+      var y = window.scrollY; route(); window.scrollTo(0, y);
+      return;
+    }
     var qz = t.closest('[data-quiz]');
     if (qz) { location.hash = '#/quiz' + (qz.dataset.quiz ? '/' + qz.dataset.quiz : ''); return; }
     var act = t.closest('[data-act]');
@@ -448,6 +505,7 @@
       else if (a === 'next') { viewQuiz(quizPool); }
       else if (a === 'hero-next') heroNext();
       else if (a === 'hero-write') { if (window.NotesBoard) window.NotesBoard.write(heroQ); }
+      else if (a === 'dsa') { state.filter = 'all'; state.popular = act.dataset.lv === 'pop'; state.level = state.popular ? '' : act.dataset.lv; location.hash = '#/topic/dsa'; }
       else if (a === 'board') { if (window.NotesBoard) window.NotesBoard.open(); }
       return;
     }

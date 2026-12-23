@@ -5,7 +5,7 @@ A static, offline website built from the notes in
 
 ## Open it
 
-Double-click `index.html` (it works straight from disk, no server or internet needed).
+Double-click `index.html` (it works straight from disk; only the videos need internet).
 
 Tips:
 - Press `/` to jump to search. Search matches every word in question titles, answers and topic names.
@@ -16,6 +16,23 @@ Tips:
 
 The first screen is a landing page: a question to try, the ways to prepare, and every topic.
 The charts and totals are under "Overview" (`#/overview`). The logo always leads back to the landing page.
+
+## Video tutorials
+
+- "▶ Watch" on a DSA problem opens its video on half of the screen, with one tab per teacher: Love Babbar first,
+  then Apna College, then NeetCode in English. If Love Babbar has no video for it, the next teacher that has one opens.
+- Drag the video by its title bar to make it a floating window, stretch it by its edges, and double-click the title bar
+  to put it back on half of the screen. `Esc` closes it. It can stay open next to the board.
+- "Video tutorials" in the sidebar has the official ChatGPT and Claude videos and Stephane Maarek's AWS videos.
+  AWS questions show "▶ Watch" when he has a free lesson on that subject.
+- The video list is `assets/tutorials.js`; its first lines explain the format.
+- YouTube refuses to play inside a page opened from disk, so there the video is loaded through
+  `player.html` on https://krmanjeet.github.io/interview-notes/. Keep that file on the published site.
+
+## DSA problems
+
+Filter by Easy, Medium, Hard and Popular. The easy and medium problems of the NeetCode 150 list are all included;
+Popular means the problem is on the Blind 75 list. The problems added to complete the list are in `build/more_dsa.py`.
 
 ## Board
 
@@ -69,12 +86,14 @@ Topic keywords live in `build/topics.py`; the list of source documents is at the
 ## Phone / tablet (offline, single file)
 
 Android and iOS cannot load the `data/` and `assets/` folders from a local page, so there is a
-self-contained copy: **Interview-Notes-offline.html** (everything inlined, about 12 MB).
+self-contained copy: **Interview-Notes-offline.html** (everything inlined, about 14 MB).
 Copy only that file to the device and open it in Chrome or Samsung Internet.
 Rebuild it after `python build/build.py` with: `python build/standalone.py`.
 
 ## Scenario questions and animations
 
+- The Kafka, React and REST API documents added in December 2026 live in `build/more_notes.py`: 131 new questions,
+  and 30 fuller answers for questions that were already here. The other 73 of their 232 questions were already answered well.
 - Scenario questions and the extra explainers live in `build/scenarios.py` (sidebar: Scenario questions).
 - Animations live in `assets/anim.js` (sidebar: Animations). `ANIM_RULES` in `build/build.py`
   attaches them to matching answers.
