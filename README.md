@@ -23,7 +23,9 @@ The charts and totals are under "Overview" (`#/overview`). The logo always leads
   then Apna College, then NeetCode in English. If Love Babbar has no video for it, the next teacher that has one opens.
 - Drag the video by its title bar to make it a floating window, stretch it by its edges, and double-click the title bar
   to put it back on half of the screen. `Esc` closes it. It can stay open next to the board.
-- "Video tutorials" in the sidebar has the official ChatGPT and Claude videos and Stephane Maarek's AWS videos.
+- "Video tutorials" in the sidebar has the official ChatGPT and Claude videos, Stephane Maarek's AWS videos, and the
+  important interview videos for every main topic (Kafka, system design, Java, Spring Boot and more). The same videos
+  are at the top of each topic page.
   AWS questions show "▶ Watch" when he has a free lesson on that subject.
 - The video list is `assets/tutorials.js`; its first lines explain the format.
 - YouTube refuses to play inside a page opened from disk, so there the video is loaded through
@@ -89,6 +91,14 @@ Android and iOS cannot load the `data/` and `assets/` folders from a local page,
 self-contained copy: **Interview-Notes-offline.html** (everything inlined, about 14 MB).
 Copy only that file to the device and open it in Chrome or Samsung Internet.
 Rebuild it after `python build/build.py` with: `python build/standalone.py`.
+
+## Differences, Java versions and streams
+
+- "Differences" in the sidebar lists every "X vs Y" comparison as a table, by topic. The tables are in
+  `build/differences_java.txt` and `build/differences_other.txt`. A table goes on top of the questions named on its
+  `=` lines; without such a line it becomes a new question. The first lines of each file explain the format.
+- The Java 11, 17 and 21 interview notes are in `build/java_versions.txt`; the Modern Java page has a button for each version.
+- groupingBy, mapToInt, mapToDouble and the other stream operations are explained in `build/stream_operations.txt`.
 
 ## Scenario questions and animations
 

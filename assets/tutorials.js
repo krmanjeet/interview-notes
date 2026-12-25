@@ -251,6 +251,59 @@
       { tab: 'Load balancing', by: 'Stephane Maarek', id: 'qpHLRc4Qt1E' }, { tab: 'Auto Scaling', by: 'Stephane Maarek', id: 'jvMoWjsP7Pk' }, { tab: 'Aurora', by: 'Stephane Maarek', id: 'ZCt3ctVfGIk' }, { tab: 'Lambda', by: 'Stephane Maarek', id: 'd6lrokAELO0' }] }
   ];
 
+  // important interview videos: id | name | topics | text, then one "tab | teacher | video id" line each
+  [
+    ['kafka|Kafka|messaging|Start with the idea, then Spring Boot, then the interview questions.',
+      'Crash course|TechWorld with Nana|B7CwU_tNYIE', 'With Spring Boot|Java Techie|c7LPlWvxZcQ', 'Interview questions|Java Techie|HGLtFOZLtNI', 'More questions|Code Decode|Q7tU0B1bnSE',
+      'Kafka vs RabbitMQ|Hello Interview|1HOVtQ-_fcE', 'Kafka Streams|Java Techie|ZJldB9GQTak', 'In Hindi|M Prashant|QI5WRCdp0vs'],
+    ['sysdesign|System design|system-design|A framework first, then the building blocks, then full designs.',
+      'Step-by-step guide|ByteByteGo|i7twT3x5yv8', 'How to prepare|Hello Interview|Ru54dxzCyD0', 'Beginner course|freeCodeCamp|m8Icp_Cid5o', 'API design|Hello Interview|DQ57zYedMdQ', 'Caching|Hello Interview|1NngTUYPdpI',
+      'Consistent hashing|Gaurav Sen|zaRkONvyGr8', 'CAP theorem|Hello Interview|VdrEq0cODu4', 'Rate limiter|Hello Interview|MIJFyUPG4Z4', 'Design YouTube|Hello Interview|IUrQ5_g3XKs', 'Design Instagram|Gaurav Sen|QmX2NPkJTKg'],
+    ['java|Core Java|core-java|The language from the start, then questions for experienced developers.',
+      'Beginner course|Programming with Mosh|eIrMbAQSU34', 'Full course|Bro Code|xTtL8E4LzTQ', 'OOP|Engineering Digest|LqPl23MTK5o', 'Interview questions|Intellipaat|4Ib9amXl4gI', 'Tricky questions|GenZ Career|aTX1RTojkTE'],
+    ['collections|Java collections|collections|The framework, and the HashMap question almost everybody gets.',
+      'Full course|Anuj Kumar Sharma|rzA7UJ-hQn4', 'HashMap inside|Java Techie|1CJbB6SzjVw', 'HashMap in depth|Engineering Digest|tNRLAEuKn1w'],
+    ['streams|Java 8 and streams|java8|Lambdas and streams, then the coding questions asked in interviews.',
+      'Streams tutorial|Amigoscode|Q93JsQ8vcwY', 'Functional programming|Amigoscode|VRpHdSFWGPs', 'Stream questions|Java Techie|1Ps5F1PU72M', 'Cheat sheet|Java Techie|-RHvF37el-A', 'More questions|Code Decode|c7vfGswdUTU'],
+    ['modernjava|Java 11, 17 and 21|modern-java|What changed after Java 8, and why it matters.',
+      'Java 11|Ashok IT|4EBA7xyw4rI', 'Java 17 questions|Code Decode|HzzYTgkaWv4', 'Records|Coding with John|gJ9DYC-jswo', 'Sealed classes|Telusko|glvYULuaf-k', 'Java 10 to 21|Telusko|R5gbDv_3ylo', 'Virtual threads|Coding with John|gqs6IjSqYVA', 'Virtual threads in Spring|Java Techie|DZIC_Jrrg4U'],
+    ['threads|Multithreading|concurrency|Threads, executors and CompletableFuture.',
+      'Complete course|Riddhi Dutta|WldMTtUWqTg', 'ExecutorService|Defog Tech|6Oo-9Can3H8', 'CompletableFuture|Java Techie|GJ5Tx43q6KM', 'Long course|Java Brains|u2pMG4dkw-4'],
+    ['jvm|JVM and garbage collection|jvm|Memory areas and how objects are cleaned up.',
+      'Garbage collection|Coding with John|Mlbyft_MFYM', 'Memory in depth|Concept && Coding|vz6vSZRuS2M'],
+    ['spring|Spring Boot|spring|Build an API, then the questions, then transactions.',
+      'Beginner tutorial|Programming with Mosh|gJrjgg1KVL4', 'Full course|Telusko|-Fe0zk-F4OA', 'Interview questions 1|Java Techie|-_tPeb3VE6w', 'Interview questions 2|Java Techie|IdTdgTBXlFw', 'Transactions|Coder Army|E_Sb48BFoF0'],
+    ['security|Spring Security, JWT and OAuth|security|How login works, and how to build it.',
+      'Security and JWT|Telusko|oeni_9g7too', 'JWT with Spring Boot 3|Amigoscode|KxqlJblhzfI', 'What is JWT|Web Dev Simplified|7Q17ubqLfaM', 'What is OAuth|Java Brains|t4-416mg6iU', 'OAuth flows|Java Brains|3pZ3Nh8tgTE'],
+    ['hibernate|Hibernate and JPA|hibernate|The basics, then the N+1 problem.',
+      'For beginners|Telusko|qF20cAHKrXA', 'Crash course|Marco Codes|xHminZ9Dxm4', 'N+1 problem|Java Techie|zwF5ADW6eKs', 'N+1 questions|Code Decode|_6Ni_wxfoyI'],
+    ['micro|Microservices|microservices|A full project, then the patterns interviewers ask about.',
+      'With Spring Cloud|Java Techie|tljuDMmfJz8', 'Full project|Programming Techie|mPPhcU7oWDU', 'Top 25 questions|Java Brains|o36vWQCRrp0', 'Circuit breaker|Java Techie|b6R4dElDtRc', 'Saga pattern|ByteMonk|d2z78guUR4g', 'API gateway|Telusko|KeZhT5pLn4c'],
+    ['rest|REST APIs|rest-api|What REST is, in a few minutes.',
+      'What is REST|ByteByteGo|-mN3VyJuCjM', 'REST explained|IBM Technology|lsMQRaeKNDk', 'Crash course|Caleb Curry|qbLc5a9jdXo'],
+    ['sql|SQL and databases|database|Learn SQL, then joins, window functions and transactions.',
+      'Complete course|Apna College|hlGoQC332VM', 'Joins questions|techTFQ|xUsY2jWQa1w', 'Window functions|techTFQ|Ww71knvhQ-s', 'Interview questions|Intellipaat|oX5Y26O5dBE', 'ACID|ByteByteGo|GAe5oB742dw', 'Indexes|Hussein Nasser|Jemuod4wKWo', 'Redis|Web Dev Simplified|jgpVdJB2sKQ'],
+    ['patterns|Design patterns and SOLID|design-patterns|Clean design, with Java examples.',
+      'SOLID in Java|Java Techie|BM_lSZPMClo', 'Patterns in 18 minutes|Ashish Pratap Singh|rpt8PpIPhJQ', 'Creational patterns|Concept && Coding|OuNOyFg942M', 'Full course|The Curious Coder|VNyyC2IOvFo', 'Parking lot design|codeWithAryan|NU16qSPUmus'],
+    ['devops|Docker, Kubernetes and CI/CD|devops|Containers first, then running them, then the pipeline.',
+      'Docker|TechWorld with Nana|pg19Z8LL06w', 'Kubernetes|TechWorld with Nana|s_o8dwzRlu4', 'CI/CD|TechWorld with Nana|AknbizcLq4w', 'GitHub Actions|TechWorld with Nana|R8_veQiYBjI', 'Jenkins|TechWorld with Nana|7KCS70sCoK0'],
+    ['git|Git|git|Everyday Git in about an hour.',
+      'Beginner tutorial|Programming with Mosh|8JJ101D3knE', 'Git and GitHub|Apna College|Ez8F0nW6S-w', 'Git in 25 minutes|TechWorld with Nana|8944biinHgE'],
+    ['frontend|JavaScript, TypeScript and React|frontend|The event loop, then React and its questions.',
+      'Event loop|Akshay Saini|8zKuNo4ay8E', 'JavaScript questions|Intellipaat|MX48mv73jf8', 'TypeScript|Programming with Mosh|d56mG7DezGs', 'React course|Bro Code|CgkZ7MvWUAA', 'React questions|Akshay Saini|uE925hp9KDk', 'React questions, long|Interview Happy|IMEzmmP3WAs'],
+    ['testing|Testing|testing|Unit tests in Spring Boot.',
+      'JUnit 5 and Mockito|CodeSnippet by Chetan|XVFqOFKGeGM', 'Full guide|Ali Bouali|zK1O8pIx_oM', 'Mockito|Engineering Digest|YcAC59cvcV0'],
+    ['payments|Payment systems|payments|A popular design question at fintech companies.',
+      'Design a payment system|Code with Lucian|olfaBgJrUBI', 'Design Stripe|TechPrep|djc2vfpCvso'],
+    ['behavioral|Behavioral interview|behavioral|Tell your story clearly.',
+      'Tell me about yourself|Farah Sharghi|XNAIDss2Slc', 'STAR method|Self Made Millennial|ZSSID5mp93o', 'STAR questions|CareerVidz|uQEuo7woEEk'],
+    ['patterns-dsa|Coding interview patterns|dsa|Patterns that cover most problems.',
+      '15 patterns|Ashish Pratap Singh|DjYZk8nrXVY', '8 patterns|AlgoMonster|RYT08CaYq6A', 'Pattern course|freeCodeCamp|Z_c4byLrNBU']
+  ].forEach(function (g) {
+    var f = g[0].split('|');
+    GUIDES.push({ id: f[0], name: f[1], topic: f[2], text: f[3], mixed: true, videos: g.slice(1).map(function (l) { var v = l.split('|'); return { tab: v[0], by: v[1], id: v[2] }; }) });
+  });
+
   var byKey = {};
   DSA.forEach(function (line) { var f = line.split('|'); byKey[f[0]] = f; });
 

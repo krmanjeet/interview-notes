@@ -755,6 +755,104 @@ def add_documents(questions, answers):
     return main_part + new + [q for q in questions if q['k'] != 'q']
 
 
+def read_pack(name):
+    """The text packs: '@group' sets the group, '? title' starts an entry, '= title' names a question that is
+    already on the site, and the rest is the answer in the notes' small markdown."""
+    out, group = [], ''
+    for line in open(os.path.join(ROOT, 'build', name), encoding='utf-8').read().split('\n'):
+        if line.startswith('@') and ' ' not in line:
+            group = line[1:]
+        elif line.startswith('? '):
+            out.append({'group': group, 'q': line[2:].strip(), 'to': [], 'md': []})
+        elif out and line.startswith('= '):
+            out[-1]['to'].append(line[2:].strip())
+        elif out:
+            out[-1]['md'].append(line)
+    for e in out:
+        e['md'] = '\n'.join(e['md'])
+    return out
+
+
+def pack_question(prefix, title, topic, src, blocks):
+    return {'id': prefix + hashlib.md5(title.encode()).hexdigest()[:8], 'q': title, 't': topic, 'k': 'q', 's': [src], 'm': 1,
+            'c': int(any(b['t'] == 'code' for b in blocks)), 'tb': int(any(b['t'] == 'table' for b in blocks)), 'i': 0,
+            'x': re.sub(r'\*\*|`', '', plain(blocks, 360)).strip(), 'sec': src}
+
+
+EMPS = '''
+### Data used in the examples
+```java
+record Emp(String name, String dept, String city, int age, double salary) {}
+
+List<Emp> emps = List.of(
+        new Emp("Asha",  "IT",    "Pune",  30, 900),
+        new Emp("Ravi",  "IT",    "Delhi", 41, 700),
+        new Emp("Meera", "HR",    "Pune",  35, 500),
+        new Emp("Karan", "HR",    "Delhi", 28, 650),
+        new Emp("Zoya",  "Sales", "Pune",  45, 800));
+```
+'''
+
+
+def add_java_notes(questions, answers):
+    """Java 11, 17 and 21 notes (jv holds the versions a question belongs to) and the stream operations."""
+    taken = {q['q'] for q in questions}
+    new = []
+    for e in read_pack('java_versions.txt') + read_pack('stream_operations.txt'):
+        assert e['q'] not in taken, 'already in the notes: ' + e['q']
+        blocks = md_to_blocks(e['md'] + (EMPS if 'emps.' in e['md'] else ''))
+        version = int(e['group']) if e['group'].isdigit() else 0
+        q = pack_question('jn', e['q'], 'modern-java' if version else 'java8',
+                          f'Java {version} interview notes' if version else 'Stream operations explained', blocks)
+        if version:
+            q['jv'] = [version]
+        answers[q['t']][q['id']] = render_blocks(blocks)
+        new.append(q)
+    for q in questions:      # notes that were already here and name a version
+        if q['t'] == 'modern-java':
+            v = [n for n in (11, 17, 21) if re.search(rf'(Java|JDK|final in Java) ?{n}\b|/{n}\b', q['q'])]
+            if v:
+                q['jv'] = v
+    print(f'java notes: {len(new)} added')
+    return new + questions
+
+
+def add_differences(questions, answers):
+    """Comparison tables. A table goes on top of the questions it names, or becomes a new question.
+    df marks the one question per comparison that the Differences page lists, and holds its short name."""
+    new, named, hits = [], set(), 0
+    for e in read_pack('differences_java.txt') + read_pack('differences_other.txt'):
+        blocks = md_to_blocks(e['md'])
+        tables = [b for b in blocks if b['t'] == 'table']
+        assert tables and all(len({len(r) for r in b['rows']}) == 1 for b in tables), 'bad table: ' + e['q']
+        body = render_blocks(blocks)
+        found = []
+        for t in e['to']:
+            m = [q for q in questions if (q['q'].startswith(t[:-3]) if t.endswith('...') else q['q'] == t)]
+            if not m:
+                print('  no such question:', t)
+            found += m
+        if not found:
+            assert not any(q['q'] == e['q'] for q in questions), 'already in the notes: ' + e['q']
+            q = pack_question('df', e['q'], e['group'], 'Comparison tables', blocks)
+            answers[q['t']][q['id']] = body
+            q['df'] = e['q']
+            new.append(q)
+        for n, q in enumerate(found):
+            assert q['id'] not in named, 'named twice: ' + q['q']
+            named.add(q['id'])
+            old = answers[q['t']][q['id']]
+            mid = '' if old.startswith('<div class="explain">') else '\n<div class="notes-h">From your notes</div>\n'
+            answers[q['t']][q['id']] = (f'<div class="explain compare"><div class="explain-h">{html.escape(e["q"])}</div>{body}</div>' + mid + old)
+            q['tb'] = 1
+            if n == 0:
+                q['df'] = e['q']
+            hits += 1
+    print(f'differences: {len(new)} new questions, {hits} questions got a table')
+    main_part = [q for q in questions if q['k'] == 'q']
+    return main_part + new + [q for q in questions if q['k'] != 'q']
+
+
 def add_explanations(questions, answers):
     """Attach a clear, interview-ready explanation on top of matching questions
     (your own notes stay underneath). Entries that match nothing become new questions."""
@@ -913,6 +1011,8 @@ def main():
     questions = add_scenarios(questions, answers)
     questions = add_explanations(questions, answers)
     questions = add_documents(questions, answers)
+    questions = add_java_notes(questions, answers)
+    questions = add_differences(questions, answers)
     add_animations(questions, answers)
 
     import more_notes
@@ -944,6 +1044,7 @@ def main():
         'files': len({s[0] for s in SOURCES}) + len(more_notes.SOURCES),
         'scenarios': sum(1 for q in questions if q.get('sc')),
         'animated': sum(1 for q in questions if q.get('an')),
+        'differences': sum(1 for q in questions if q.get('df')),
         'explained': sum(1 for q in questions if q.get('ex')),
     }
     with open(os.path.join(DATA, 'index.js'), 'w', encoding='utf-8') as f:

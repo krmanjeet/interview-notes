@@ -1,0 +1,701 @@
+# Java 11, 17 and 21 interview notes.  @11 / @17 / @21 = the version (question goes to Modern Java).
+# ? question, then the answer in the notes' small markdown.  Every ```java block is run by the maintainer before release.
+
+@11
+? Java 11: which features should you know for an interview?
+Java 11 was released in September 2018 and is a long-term support (LTS) version. Most teams moved to it from Java 8, so interviewers usually mean "everything new since 8".
+
+| Feature | Since | In one line |
+| var for local variables | 10 | The compiler works out the type |
+| var in lambda parameters | 11 | Lets you add annotations to them |
+| New String methods | 11 | isBlank, strip, lines, repeat |
+| Files.readString and writeString | 11 | Read or write a file in one line |
+| Standard HTTP client | 11 | java.net.http, with HTTP/2 and async calls |
+| Run one source file | 11 | java Hello.java without javac |
+| List.of, Set.of, Map.of | 9 | Short unmodifiable collections |
+| Modules | 9 | module-info.java |
+| Optional.isEmpty, Predicate.not | 11 | Small helpers that make code easier to read |
+| Flight Recorder, ZGC (experimental) | 11 | Profiling, and a garbage collector with short pauses |
+| Java EE and CORBA modules | 11 | Removed from the JDK |
+
+> Say it like this: "Java 11 is the LTS after 8. I use the String and Files helpers and the HTTP client, and in migration I watch for the removed Java EE modules such as JAXB."
+
+? Java 11: what are the new String methods?
+| Method | Does |
+| isBlank() | true if empty or only white space |
+| strip() | Removes white space at both ends, and understands Unicode |
+| stripLeading(), stripTrailing() | One end only |
+| lines() | A stream of lines |
+| repeat(n) | The text n times |
+
+```java
+System.out.println("  ".isBlank());               // true
+System.out.println("  hi  ".strip() + "!");       // hi!
+System.out.println("a\nb\nc".lines().count());    // 3
+System.out.println("-".repeat(5));                // -----
+```
+
+? Java 11: strip() vs trim(), and isBlank() vs isEmpty()?
+| Point | trim() | strip() |
+| Since | Java 1.0 | Java 11 |
+| Removes | Characters up to U+0020 | All Unicode white space |
+
+| Point | isEmpty() | isBlank() |
+| "" | true | true |
+| "   " | false | true |
+
+```java
+String s = "\u2003hello\u2003";                 // em spaces around the word
+System.out.println(s.trim().length());          // 7
+System.out.println(s.strip().length());         // 5
+```
+
+> For validating user input I use isBlank, because three spaces are not a name.
+
+? Java 11: what is var, and where can you not use it?
+`var` (Java 10) lets the compiler work out the type of a local variable. Java is still statically typed: the type is fixed at compile time.
+
+```java
+var names = new ArrayList<String>();     // ArrayList<String>
+names.add("Asha");
+for (var n : names) System.out.println(n);
+```
+
+You cannot use `var` for:
+- fields, method parameters and return types
+- a variable without a value, or with `null`
+- a lambda without a target type, or an array initializer such as `{1, 2}`
+
+Java 11 also allows `var` in lambda parameters, which is useful for annotations: `(@NonNull var a, @NonNull var b) -> a + b`.
+
+> I use var when the type is clear from the right side, and write the type when it helps the reader.
+
+? Java 11: how do you use the new HTTP client?
+`java.net.http.HttpClient` replaces the old `HttpURLConnection`. It supports HTTP/1.1 and HTTP/2, time limits, WebSocket, and calls that wait (`send`) or do not wait (`sendAsync`).
+
+```java
+import java.net.http.*;
+HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
+HttpRequest request = HttpRequest.newBuilder(URI.create("https://example.com/api/users/1"))
+        .timeout(Duration.ofSeconds(5))
+        .header("Accept", "application/json")
+        .GET()
+        .build();
+
+// wait for the answer:      HttpResponse<String> r = client.send(request, HttpResponse.BodyHandlers.ofString());
+// do not wait:              client.sendAsync(request, HttpResponse.BodyHandlers.ofString()).thenApply(HttpResponse::body);
+System.out.println(request.method() + " " + request.uri());   // GET https://example.com/api/users/1
+```
+
+- Create one client and use it again, because it keeps a connection pool.
+- An HTTP error such as 500 does not throw an exception. Check `statusCode()`.
+
+? Java 11: how do you read and write a file in one line?
+```java
+import java.nio.file.*;
+Path file = Files.createTempFile("notes", ".txt");
+Files.writeString(file, "first\nsecond");
+String text = Files.readString(file);
+System.out.println(text.lines().count());    // 2
+Files.delete(file);
+```
+Both use UTF-8. They hold the whole file in memory, so for a large file use `Files.lines(path)` in a try-with-resources block.
+
+? Java 11: what are Optional.isEmpty() and Predicate.not()?
+Both replace a negation that is easy to overlook.
+
+```java
+Optional<String> user = Optional.empty();
+System.out.println(user.isEmpty());                    // true, same as !user.isPresent()
+
+List<String> filled = Stream.of("a", "", " ", "b")
+        .filter(Predicate.not(String::isBlank))
+        .collect(Collectors.toList());
+System.out.println(filled);                            // [a, b]
+```
+
+Also new in Java 11: `list.toArray(String[]::new)`, which returns an array of the right type.
+
+? Java 11: what was removed, and how does it break a Java 8 application?
+| Removed or changed | What you see | Fix |
+| JAXB, JAX-WS, javax.annotation | ClassNotFoundException or NoClassDefFoundError | Add the libraries as dependencies |
+| CORBA | Same | Replace it |
+| JavaFX | Not in the JDK any more | Add OpenJFX |
+| Separate JRE from Oracle | No JRE to download | Use the JDK, or jlink |
+| Class loader is no longer a URLClassLoader (Java 9) | ClassCastException in old tools | Update the library |
+| Old GC and logging flags (Java 9 and later) | JVM does not start | Use -Xlog:gc and current flags |
+
+> The most common one is JAXB: the code compiles on Java 8 and fails on 11 with a missing javax.xml.bind class.
+
+? Java 9 to 11: what is the module system, and do you need it?
+A module groups packages and says what it needs and what others may use. It arrived in Java 9.
+
+```text
+// module-info.java
+module com.shop.orders {
+    requires java.sql;
+    exports com.shop.orders.api;          // others may use this package
+    opens com.shop.orders.entity;         // reflection allowed, for example for Hibernate
+}
+```
+
+- **Strong encapsulation:** a public class in a package that is not exported stays hidden.
+- **Reliable configuration:** a missing module is found at startup.
+- **Smaller runtime:** `jlink` builds a runtime with only the modules you need.
+
+> Most Spring Boot applications still run on the classpath without a module-info file. Modules matter mainly for libraries, and because the JDK itself is split into modules.
+
+? Java 9 to 11: which collection, stream and interface additions are asked most?
+| Addition | Since | Example |
+| List.of, Set.of, Map.of | 9 | List.of(1, 2) |
+| List.copyOf, toUnmodifiableList | 10 | List.copyOf(names) |
+| takeWhile, dropWhile | 9 | stream.takeWhile(n -> n < 10) |
+| iterate with a stop condition | 9 | Stream.iterate(1, n -> n < 100, n -> n * 2) |
+| Optional.or, ifPresentOrElse, stream | 9 | cache.find(id).or(() -> db.find(id)) |
+| private methods in interfaces | 9 | Shared code for default methods |
+| try-with-resources on an existing variable | 9 | try (reader) { ... } |
+
+```java
+System.out.println(Stream.iterate(1, n -> n < 100, n -> n * 2).toList());          // [1, 2, 4, 8, 16, 32, 64]
+System.out.println(Stream.of(1, 2, 9, 3).takeWhile(n -> n < 5).toList());          // [1, 2]
+```
+
+? Java 11: how do you run a Java file without compiling it first?
+`java Hello.java` compiles the file in memory and runs it (JEP 330). It is meant for small programs and scripts.
+
+```text
+java Hello.java Asha
+```
+
+In Java 11 everything must be in one file. Java 22 extended this to programs with several files.
+
+? Java 11: which garbage collectors are available?
+| Collector | State in Java 11 | Good for |
+| G1 | Default since Java 9 | Most servers |
+| Parallel | Available | Batch jobs, highest throughput |
+| Serial | Available | Small heaps, small containers |
+| CMS | Deprecated, removed in Java 14 | Nothing new |
+| ZGC | Experimental, ready for production in 15 | Large heaps with very short pauses |
+| Epsilon | Experimental | Tests, it never frees memory |
+
+> G1 is the default. In a container I set -XX:MaxRAMPercentage and measure the pauses before changing the collector.
+
+? Java 11: what is nest-based access control?
+Before Java 11 the compiler created hidden bridge methods so that an inner class could read private members of the outer class. In Java 11 the JVM itself knows that both classes belong to one nest, so these methods are gone.
+
+- Reflection now behaves like source code between nested classes.
+- `getNestHost()` and `isNestmateOf()` show the relation.
+
+You write no different code. It is mostly asked to see how deep your knowledge goes.
+
+? Java 8 vs Java 11 vs Java 17 vs Java 21: what is the difference?
+| Point | Java 8 | Java 11 | Java 17 | Java 21 |
+| Released | March 2014 | September 2018 | September 2021 | September 2023 |
+| Main language features | Lambdas, streams, Optional | var | Records, sealed classes, text blocks, switch expressions | Record patterns, patterns in switch |
+| Main library features | java.time, CompletableFuture | HTTP client, String helpers | Stream.toList, RandomGenerator | Virtual threads, sequenced collections |
+| Default collector on servers | Parallel | G1 | G1 | G1 |
+| Internal JDK classes | Open | Open with a warning | Closed | Closed |
+| Spring Boot | 1 and 2 | 2 | 2.5 and later, required by 3 | 3.2 and later for virtual threads |
+
+> 8 brought functional style, 11 cleaned up, 17 made data classes short, and 21 changed how we handle many blocking calls. All four are LTS versions, and Java 25 is the next one after 21.
+
+@17
+? Java 17: which features should you know for an interview?
+Java 17 was released in September 2021 and is an LTS version. Only some features became final in 17 itself. The others arrived between 12 and 16.
+
+| Feature | Final since | In one line |
+| Switch expressions | 14 | switch that returns a value |
+| Helpful NullPointerException messages | 14 | Says which variable was null |
+| Text blocks | 15 | Text over several lines with """ |
+| Records | 16 | Short, unmodifiable data classes |
+| Pattern matching for instanceof | 16 | Test and cast in one step |
+| Stream.toList() | 16 | Shorter than collect |
+| Sealed classes | 17 | You decide who may extend a type |
+| Strong encapsulation of JDK internals | 17 | --illegal-access no longer helps |
+| RandomGenerator | 17 | One interface for random numbers |
+
+> Pattern matching for switch was only a preview in 17. Saying this correctly shows that you know the difference between final and preview.
+
+? Java 17: what is a record, and what does the compiler generate?
+A record is a class for data that does not change. From one line the compiler generates private final fields, a constructor, accessors, `equals`, `hashCode` and `toString`.
+
+```java
+record Point(int x, int y) {}
+
+var a = new Point(1, 2);
+System.out.println(a.x());                         // 1, not getX()
+System.out.println(a);                             // Point[x=1, y=2]
+System.out.println(a.equals(new Point(1, 2)));     // true
+```
+
+| Can | Cannot |
+| Implement interfaces | Extend a class |
+| Have static fields and methods | Have other instance fields |
+| Have extra methods and constructors | Be extended, it is final |
+| Be generic, nested or local | Have setters |
+
+> I use records for DTOs, map keys and small results. They are not suitable for JPA entities.
+
+? Java 17: how do you validate or copy values in a record?
+Use a compact constructor. It has no parameter list, and the fields are set for you at the end.
+
+```java
+record Order(String id, List<String> items) {
+    public Order {
+        if (id == null || id.isBlank()) throw new IllegalArgumentException("id is required");
+        items = List.copyOf(items);        // protects the record from later changes
+    }
+}
+
+var source = new ArrayList<>(List.of("pen"));
+var order = new Order("A1", source);
+source.add("book");
+System.out.println(order.items());         // [pen]
+```
+
+> A record is only shallowly immutable. Without copyOf, somebody could still change the list inside.
+
+? Java 17: can a record be a JPA entity or a Spring DTO?
+| Use | Works? | Why |
+| JPA entity | No | Needs a no-argument constructor, fields that change, and a class that can be extended for proxies |
+| JPA projection or DTO in a query | Yes | select new com.shop.UserDto(u.id, u.name) from User u |
+| Embeddable | Yes, from Hibernate 6.2 | It has no identity |
+| @RequestBody and response | Yes | Jackson 2.12 and later support records |
+| @ConfigurationProperties | Yes | Values come through the constructor |
+| Key in a HashMap | Yes | equals and hashCode are correct |
+
+? Java 17: what are sealed classes?
+A sealed class or interface lists which types may extend it.
+
+```java
+sealed interface Payment permits Card, Upi, Cash {}
+record Card(String number) implements Payment {}
+record Upi(String id) implements Payment {}
+record Cash() implements Payment {}
+
+System.out.println(Payment.class.isSealed());      // true
+```
+
+Every permitted class must choose one:
+- `final`: nobody can extend it (records are always final)
+- `sealed`: only its own list can
+- `non-sealed`: open again for everybody
+
+Permitted types must be in the same module, or in the same package if there are no modules.
+
+> Final allows nobody, sealed allows a known list, normal allows everybody. The big gain comes in Java 21, where a switch over a sealed type needs no default.
+
+? Java 17: how does pattern matching for instanceof work?
+It tests the type and gives you a variable of that type, so the cast is gone.
+
+```java
+Object o = "hello";
+
+if (o instanceof String) {                        // before
+    String s = (String) o;
+    System.out.println(s.length());               // 5
+}
+if (o instanceof String s && s.length() > 3) {    // now
+    System.out.println(s.toUpperCase());          // HELLO
+}
+```
+
+The variable exists only where the test is surely true. So `&&` works, and `||` does not compile. It also gives a short `equals`: `return o instanceof User u && id.equals(u.id);`
+
+? Java 17: what are switch expressions, and what does yield do?
+A switch expression returns a value. With the arrow form there is no fall-through, so no `break` is needed.
+
+```java
+enum Day { MON, SAT, SUN }
+
+String kind(Day d) {
+    return switch (d) {
+        case SAT, SUN -> "weekend";
+        case MON -> {
+            String text = "work";
+            yield text + "day";          // gives the value of a block
+        }
+    };
+}
+System.out.println(kind(Day.MON));       // workday
+System.out.println(kind(Day.SUN));       // weekend
+```
+
+| Point | Old switch statement | Switch expression |
+| Returns a value | No | Yes |
+| Fall-through | Yes, without break | Not with the arrow |
+| All cases needed | No | Yes, or a default |
+| Several labels | One case for each | case SAT, SUN |
+
+? Java 17: what are text blocks?
+A text block starts and ends with three quotes. Line breaks and quotes need no escaping, and common indentation on the left is removed.
+
+```java
+String json = """
+        {
+          "name": "%s",
+          "city": "Pune"
+        }
+        """.formatted("Asha");
+System.out.println(json.lines().count());                 // 4
+System.out.println(json.startsWith("{"));                 // true
+
+String oneLine = """
+        select id, name \
+        from users""";
+System.out.println(oneLine);                              // select id, name from users
+```
+
+- `\` at the end of a line joins it with the next one.
+- `\s` keeps a space at the end of a line.
+- It is a normal String, so never put user input into SQL this way. Use bind parameters.
+
+? Java 17: Stream.toList() vs Collectors.toList() vs toUnmodifiableList()?
+| Point | stream.toList() | Collectors.toList() | Collectors.toUnmodifiableList() |
+| Since | 16 | 8 | 10 |
+| Can be changed | No | In practice yes, but not promised | No |
+| Nulls allowed | Yes | Yes | No, NullPointerException |
+
+```java
+var fixed = Stream.of(3, 1, 2).toList();
+try { fixed.add(4); } catch (UnsupportedOperationException e) { System.out.println("cannot change it"); }   // cannot change it
+```
+
+> When changing collect(Collectors.toList()) to toList(), check that nobody sorts or adds to the result later. If you need a list you can change, use Collectors.toCollection(ArrayList::new).
+
+? Java 17: what does "strong encapsulation of JDK internals" mean?
+Libraries used to reach private parts of the JDK through reflection.
+
+| Version | Reflection on JDK internals |
+| 9 to 15 | Works, with a warning |
+| 16 | Fails by default, --illegal-access=permit still helps |
+| 17 | Fails, and that option has no effect |
+
+You then see `InaccessibleObjectException: Unable to make field ... accessible: module java.base does not "opens java.lang" to unnamed module`.
+
+- First update the library: Lombok, Mockito, Byte Buddy, Hibernate, Jackson.
+- As a short-term help open one package: `--add-opens java.base/java.lang=ALL-UNNAMED`.
+
+? Java 17: what are helpful NullPointerException messages?
+The message says exactly what was null. It arrived in Java 14 and is on by default since 15.
+
+```java
+record Address(String city) {}
+record User(Address address) {}
+try {
+    System.out.println(new User(null).address().city());
+} catch (NullPointerException e) {
+    System.out.println(e.getMessage().contains("because the return value of"));    // true
+}
+```
+
+A typical message is: Cannot invoke "Address.city()" because the return value of "User.address()" is null.
+
+? Java 17: what was removed or deprecated?
+| Item | State |
+| CMS garbage collector | Removed in 14 |
+| Nashorn JavaScript engine | Removed in 15 |
+| RMI Activation | Removed in 17 |
+| Experimental AOT and Graal JIT compiler | Removed in 17 |
+| Security Manager | Deprecated for removal in 17 |
+| Applet API | Deprecated for removal in 17 |
+| Biased locking | Off by default since 15 |
+
+? Java 17: what other small additions are useful?
+| Addition | Since | Example |
+| String.formatted | 15 | "Hi %s".formatted(name) |
+| String.indent, transform | 12 | text.indent(2) |
+| Collectors.teeing | 12 | Two collectors in one pass |
+| Stream.mapMulti | 16 | Faster flatMap for a few elements |
+| Files.mismatch | 12 | Position of the first difference |
+| HexFormat | 17 | HexFormat.of().formatHex(bytes) |
+| RandomGenerator | 17 | RandomGenerator.of("L64X128MixRandom") |
+
+```java
+import java.util.random.RandomGenerator;
+System.out.println(HexFormat.of().formatHex(new byte[] {10, -1}));               // 0aff
+System.out.println(RandomGenerator.getDefault().nextInt(1, 7) <= 6);             // true
+```
+
+? Java 17: how do you migrate from Java 8 or 11 to 17?
+1. Update the build first: Maven or Gradle, compiler plugin, and use `--release 17`.
+2. Run `jdeps --jdk-internals app.jar` to find use of internal classes, and `jdeprscan` for deprecated ones.
+3. Update libraries that work with bytecode: Lombok, Mockito, Byte Buddy, ASM, Hibernate, Jackson.
+4. Add what left the JDK in 11, such as JAXB.
+5. Remove JVM flags that no longer exist, such as the CMS and PrintGCDetails flags.
+6. Run all tests on 17 before using any new syntax.
+7. Release to a few servers first, and compare memory, GC pauses and response time.
+
+> I separate the runtime upgrade from the language changes, so that a problem has only one possible cause. Spring Boot 3 also needs the change from javax to jakarta, which I plan as its own step.
+
+? Java 17: why does Spring Boot 3 need it, and what changes?
+Spring Framework 6 and Spring Boot 3 are built for Java 17 as the minimum.
+
+- `javax.persistence`, `javax.servlet` and `javax.validation` became `jakarta.*`.
+- Hibernate 6 is the default.
+- Records work well for DTOs and `@ConfigurationProperties`.
+- `WebSecurityConfigurerAdapter` is gone, use a `SecurityFilterChain` bean.
+- Native images are supported with GraalVM.
+
+? Java 17: record vs class vs Lombok @Value?
+| Point | Record | Normal class | Lombok @Value |
+| Part of Java | Yes | Yes | No, extra tool in the build |
+| Boilerplate | None | A lot | None |
+| Can extend a class | No | Yes | Yes |
+| Accessor | name() | You decide | getName() |
+| Extra hidden fields | No | Yes | Yes |
+| Record patterns (Java 21) | Yes | No | No |
+
+> A record for plain data, a class for behaviour and hidden state.
+
+@21
+? Java 21: which features should you know for an interview?
+Java 21 was released in September 2023 and is an LTS version.
+
+| Feature | State in 21 | In one line |
+| Virtual threads | Final | Very many cheap threads for blocking work |
+| Pattern matching for switch | Final | switch on the type of an object |
+| Record patterns | Final | Take a record apart in one step |
+| Sequenced collections | Final | getFirst, getLast, reversed for ordered collections |
+| Generational ZGC | Final, must be switched on | Less GC work with very short pauses |
+| UTF-8 by default | Final since 18 | Same result on Windows and Linux |
+| Structured concurrency | Preview | Treat several tasks as one unit |
+| Scoped values | Preview | A safer way than ThreadLocal to pass data |
+| String templates | Preview, later withdrawn | Not part of Java now |
+| Unnamed patterns _ | Preview, final in 22 | Ignore a value |
+
+> My short answer: "Virtual threads for throughput, switch patterns with sealed types and records for clear code, and sequenced collections for convenience. I do not use preview features in production."
+
+? Java 21: what are virtual threads, and how do they work?
+A virtual thread is a thread managed by the JVM instead of the operating system. Many virtual threads share a few platform threads, called **carriers**.
+
+```java
+import java.util.concurrent.atomic.AtomicInteger;
+var done = new AtomicInteger();
+try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+    for (int i = 0; i < 1_000; i++) {
+        executor.submit(() -> { Thread.sleep(50); return done.incrementAndGet(); });
+    }
+}                                        // close() waits for all tasks
+System.out.println(done.get());          // 1000
+```
+
+1. A virtual thread runs on a carrier.
+2. When it waits for a database or a network call, it leaves the carrier. Its stack is kept on the heap.
+3. The carrier runs another virtual thread.
+4. When the answer is there, the first one continues on any free carrier.
+
+> The code stays simple and blocking, but waiting no longer costs an operating system thread. One request is not faster. The server can handle more of them at the same time.
+
+? Java 21: how do you create a virtual thread?
+```java
+Thread a = Thread.ofVirtual().name("worker").start(() -> System.out.println("one"));     // one
+a.join();
+Thread b = Thread.startVirtualThread(() -> System.out.println("two"));                   // two
+b.join();
+System.out.println(a.isVirtual() + " " + a.isDaemon());                                  // true true
+```
+
+For many tasks use `Executors.newVirtualThreadPerTaskExecutor()`. In Spring Boot 3.2 and later on Java 21, one setting makes Tomcat use virtual threads:
+
+```text
+spring.threads.virtual.enabled=true
+```
+
+> Virtual threads are always daemon threads, so the JVM does not wait for them. Use join or close.
+
+? Java 21: which mistakes do people make with virtual threads?
+| Mistake | Why it is wrong | Better |
+| Putting them in a fixed pool | They are cheap, the pool only limits them | One new thread per task |
+| Using them for heavy calculation | CPU cores stay the limit | A fixed platform pool |
+| Forgetting the database pool | 10,000 threads wait for 20 connections | A Semaphore, or a sensible time limit |
+| Big objects in ThreadLocal | Multiplied by very many threads | Pass as parameter |
+| Long I/O inside synchronized | Pins the carrier in Java 21 to 23 | ReentrantLock, or Java 24 |
+
+```java
+var limit = new Semaphore(10);           // at most 10 calls at once
+String callPartner() throws InterruptedException {
+    limit.acquire();
+    try { return "ok"; } finally { limit.release(); }
+}
+System.out.println(callPartner());       // ok
+```
+
+? Java 21: what is pinning, and is it still a problem?
+Pinning means a virtual thread cannot leave its carrier while it waits.
+
+| Cause | Java 21 to 23 | Java 24 and later |
+| Blocking inside synchronized | Pinned | Fixed by JEP 491 |
+| Blocking inside native code | Pinned | Still pinned |
+
+- Find it with the JFR event `jdk.VirtualThreadPinned`, or in Java 21 with `-Djdk.tracePinnedThreads=full`.
+- In Java 21 replace `synchronized` around slow I/O with `ReentrantLock`. Short blocks in memory are fine.
+
+? Java 21: virtual threads vs CompletableFuture vs WebFlux?
+| Point | Virtual threads | CompletableFuture | WebFlux |
+| Code style | Normal, step by step | Chained callbacks | Reactive pipeline |
+| Stack trace | Complete | Hard to follow | Hard to follow |
+| Blocking calls | Fine | Need their own pool | Not allowed |
+| Slows the producer down (backpressure) | No, use a Semaphore | No | Yes |
+| Good for | Many blocking requests | Joining a few async results | Streaming |
+
+> For a normal REST service with JDBC I choose virtual threads. I keep WebFlux for real streams.
+
+? Java 21: how does pattern matching for switch work?
+`switch` can now test the type of an object, add a condition with `when`, and handle `null`.
+
+```java
+String describe(Object o) {
+    return switch (o) {
+        case null -> "nothing";
+        case Integer i when i > 100 -> "big number";
+        case Integer i -> "number " + i;
+        case String s -> "text of length " + s.length();
+        default -> o.getClass().getSimpleName();
+    };
+}
+System.out.println(describe(500));      // big number
+System.out.println(describe(7));        // number 7
+System.out.println(describe("abc"));    // text of length 3
+System.out.println(describe(null));     // nothing
+```
+
+- The order matters: a specific case comes before a general one, or it does not compile.
+- Without `case null`, a null still throws NullPointerException.
+- Every possible value must be covered.
+
+? Java 21: what are record patterns?
+A record pattern tests the type and takes out the values in one step. Patterns can be nested.
+
+```java
+record Point(int x, int y) {}
+record Line(Point from, Point to) {}
+
+Object shape = new Line(new Point(0, 0), new Point(3, 4));
+if (shape instanceof Line(Point(var x1, var y1), Point(var x2, var y2))) {
+    System.out.println(Math.hypot(x2 - x1, y2 - y1));      // 5.0
+}
+```
+
+If a nested record is null, the pattern does not match, and no exception is thrown.
+
+? Java 21: how do sealed types, records and switch work together?
+The compiler knows all permitted types, so no `default` is needed. When somebody adds a new type, every switch that forgets it stops compiling.
+
+```java
+sealed interface Result permits Success, Declined, Failed {}
+record Success(String id) implements Result {}
+record Declined(String reason) implements Result {}
+record Failed(int code) implements Result {}
+
+String message(Result r) {
+    return switch (r) {
+        case Success(var id) -> "Paid, id " + id;
+        case Declined(var reason) -> "Declined: " + reason;
+        case Failed(var code) when code >= 500 -> "Please try again";
+        case Failed(var code) -> "Error " + code;
+    };
+}
+System.out.println(message(new Success("T9")));        // Paid, id T9
+System.out.println(message(new Failed(503)));          // Please try again
+```
+
+> This replaces long if-else chains and often the visitor pattern. Leaving out default is on purpose: it turns a forgotten case into a compile error.
+
+? Java 21: what are sequenced collections?
+Three new interfaces give every collection with a defined order the same methods for both ends: `SequencedCollection`, `SequencedSet` and `SequencedMap`.
+
+| Task | Before | Java 21 |
+| Last element of a list | list.get(list.size() - 1) | list.getLast() |
+| First of a LinkedHashSet | set.iterator().next() | set.getFirst() |
+| Walk backward | Collections.reverse on a copy | list.reversed() |
+| Last entry of a LinkedHashMap | Loop over everything | map.lastEntry() |
+
+```java
+var list = new ArrayList<>(List.of(1, 2, 3));
+System.out.println(list.getFirst() + " " + list.getLast());     // 1 3
+var back = list.reversed();
+list.add(4);
+System.out.println(back);                                       // [4, 3, 2, 1]
+```
+
+> reversed() is a view and not a copy, so it shows later changes. getFirst on an empty list throws NoSuchElementException.
+
+? Java 21: which collections are sequenced, and which are not?
+| Sequenced | Not sequenced |
+| ArrayList, LinkedList, every List | HashSet |
+| Deque, ArrayDeque | HashMap |
+| LinkedHashSet, TreeSet | PriorityQueue |
+| LinkedHashMap, TreeMap | ConcurrentHashMap |
+
+Hash-based collections have no order, so "first" has no meaning. TreeSet has getFirst, but addFirst throws UnsupportedOperationException, because the sort order decides the place.
+
+? Java 21: what is structured concurrency?
+It treats several tasks that belong together as one unit. If one fails, the others are cancelled, and no task lives longer than the block that started it.
+
+```text
+// Java 21, preview API: needs --enable-preview, and it changed in later versions
+try (var scope = new StructuredTaskScope.ShutdownOnFailure()) {
+    var user  = scope.fork(() -> findUser(id));
+    var order = scope.fork(() -> findOrder(id));
+    scope.join().throwIfFailed();
+    return new Page(user.get(), order.get());
+}
+```
+
+> It is a preview in 21, so I explain the idea but do not use it in production. With final features I use a virtual thread executor in try-with-resources.
+
+? Java 21: what are scoped values, and how do they differ from ThreadLocal?
+| Point | ThreadLocal | ScopedValue (preview in 21) |
+| Can be changed | Yes, anywhere | No, set once for a block |
+| Lives | Until remove() | Until the block ends |
+| Forgetting to clean up | Leaks data to the next request | Not possible |
+| Child threads | Copied, costs memory | Shared, with structured concurrency |
+
+> It suits request data such as the user or trace id, especially with very many virtual threads. It became final only in Java 25.
+
+? Java 21: what is Generational ZGC?
+ZGC keeps pauses very short, usually below one millisecond, even with large heaps. The generational version keeps young and old objects apart, because most objects die young, so it needs less CPU and memory.
+
+```text
+java -XX:+UseZGC -XX:+ZGenerational -jar app.jar      # Java 21
+java -XX:+UseZGC -jar app.jar                         # Java 23 and later: generational is the default
+```
+
+> G1 stays the default and is fine for most services. I would test ZGC when long pauses hurt the slowest requests on a large heap.
+
+? Java 18 to 21: what else changed?
+| Change | Since | Why it matters |
+| UTF-8 is the default charset | 18 | Files read the same on every system |
+| jwebserver | 18 | Small file server for tests |
+| finalize() deprecated for removal | 18 | Use try-with-resources or Cleaner |
+| ExecutorService.close() | 19 | Works with try-with-resources |
+| Math.clamp | 21 | Keeps a number inside limits |
+| StringBuilder.repeat | 21 | Adds text n times |
+| Warning when an agent is loaded at run time | 21 | Seen with Mockito, load the agent at startup |
+
+```java
+System.out.println(Math.clamp(150, 0, 100));                              // 100
+System.out.println(new StringBuilder().repeat("ab", 3));                  // ababab
+```
+
+? Java 21: how do you decide between Java 17 and Java 21 for a project?
+| Question | Points to 21 |
+| Many requests that wait for a database or other services | Virtual threads |
+| New project | Longer time until the next upgrade |
+| Models with fixed variants | Switch patterns |
+| Must run on an application server or library that supports only 17 | Stay on 17 |
+
+- Moving from 17 to 21 is usually small, because the hard breaks were in 9, 11 and 17.
+- Check Lombok, Mockito, Byte Buddy and the monitoring agent first.
+- Java 25 (September 2025) is the next LTS after 21, so include it when you plan.
+
+? What is an LTS version of Java, and what is a preview feature?
+| Term | Meaning |
+| LTS | A version for which vendors offer updates for years: 8, 11, 17, 21, 25 |
+| Other versions | Updates for six months, until the next release |
+| Final feature | Part of the language, safe to use |
+| Preview | Complete but may still change, needs --enable-preview |
+| Incubator | An API that is still being tried, in a jdk.incubator module |
+
+> A new Java comes every March and September, and since 17 an LTS every two years. LTS is about the length of support, not about quality.

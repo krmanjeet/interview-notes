@@ -1,0 +1,937 @@
+# Comparison tables, first part: Java, collections, concurrency, JVM, Spring, Hibernate.
+# @topic   ? title of the comparison   = question already on the site that gets the table (... = starts with)
+# | table rows   > the short answer to say in an interview. Without "=" the comparison becomes a new question.
+
+@collections
+? ArrayList vs LinkedList
+= What is ArrayList versus LinkedList?
+| Point | ArrayList | LinkedList |
+| Stored as | One resizable array | Doubly linked nodes |
+| get(index) | O(1) | O(n), walks from the nearer end |
+| Add at the end | O(1) amortized, copies when it grows | O(1) |
+| Add or remove in the middle | O(n), shifts elements | O(n) to find the place, then O(1) to link |
+| Remove first | O(n) | O(1) |
+| Memory | Compact, some spare capacity | Extra previous and next reference for every element |
+| CPU cache | Friendly, elements sit together | Poor, nodes are scattered |
+| Implements | List, RandomAccess | List, Deque |
+| Use it for | Almost every list | Rarely. For a queue or stack prefer ArrayDeque |
+> ArrayList is my default because reads are O(1) and memory is compact. LinkedList only wins when I already hold the position through an iterator, and for queues ArrayDeque is usually faster.
+
+? HashMap vs Hashtable vs ConcurrentHashMap
+= Difference between hashmap and hashtable?
+= What is HashMap versus ConcurrentHashMap?
+= HashMap vs ConcurrentHashMap in tabular format?
+| Point | HashMap | Hashtable | ConcurrentHashMap |
+| Thread safe | No | Yes | Yes |
+| Locking | None | One lock for the whole table | Locks a single bin on write, reads normally take no lock |
+| Null key or value | One null key, many null values | Not allowed | Not allowed |
+| Iterator | Fail-fast | Fail-fast (its old Enumeration is not) | Weakly consistent, never throws ConcurrentModificationException |
+| Atomic helpers | Present but not atomic | Atomic, on the one lock | putIfAbsent, computeIfAbsent and merge are atomic for a key |
+| Speed with many threads | Unsafe | Slow, threads wait for one lock | Good |
+| Status | General use | Legacy, since Java 1.0 | Choose it for shared maps |
+> HashMap for one thread, ConcurrentHashMap for shared data, and Hashtable never in new code. Two separate calls such as get then put are still not atomic, so I use compute or merge.
+
+? HashMap vs LinkedHashMap vs TreeMap
+= Hashmap vs linkedhashmap vs Treemap in java?
+= HashMap vs TreeMap
+= Discuss the differences between HashMap, HashTable, and TreeMap in tabular form...
+| Point | HashMap | LinkedHashMap | TreeMap |
+| Order | None | Insertion order, or access order if asked | Sorted by key |
+| get and put | O(1) average | O(1) average | O(log n) |
+| Built on | Buckets, with a tree for a crowded bucket | HashMap plus a linked list | Red-black tree |
+| Null key | One allowed | One allowed | Not allowed with natural ordering |
+| Key needs | equals and hashCode | equals and hashCode | Comparable or a Comparator |
+| Extra methods | None | removeEldestEntry, which makes an LRU cache easy | firstKey, floorKey, headMap, subMap |
+> HashMap by default, LinkedHashMap when the order of insertion matters or for a small LRU cache, and TreeMap when I need sorted keys or range queries.
+
+? HashSet vs LinkedHashSet vs TreeSet
+= HashSet vs LinkedHashSet vs TreeSet in Java?
+= What is HashSet versus TreeSet?
+| Point | HashSet | LinkedHashSet | TreeSet |
+| Order | None | Insertion order | Sorted |
+| add, contains, remove | O(1) average | O(1) average | O(log n) |
+| Backed by | HashMap | LinkedHashMap | TreeMap |
+| Null | One | One | Not with natural ordering |
+| Finds duplicates with | equals and hashCode | equals and hashCode | compareTo or compare returning 0 |
+> All three reject duplicates. I choose by order: none, insertion or sorted. In a TreeSet the comparator decides what a duplicate is, so it should agree with equals.
+
+? List vs Set vs Map
+| Point | List | Set | Map |
+| Holds | Elements by position | Unique elements | Key and value pairs |
+| Duplicates | Allowed | Not allowed | Keys unique, values may repeat |
+| Extends Collection | Yes | Yes | No |
+| Get one element | get(index) | No get, use contains or iterate | get(key) |
+| Common classes | ArrayList, LinkedList | HashSet, LinkedHashSet, TreeSet | HashMap, LinkedHashMap, TreeMap |
+> List for ordered data with duplicates, Set for uniqueness, Map for lookup by key. Map belongs to the collections framework but does not extend the Collection interface.
+
+? Array vs ArrayList
+= Difference between Array vs Collection?
+| Point | Array | ArrayList (a Collection) |
+| Size | Fixed when created | Grows as needed |
+| Holds | Primitives and objects | Objects only, so primitives are boxed |
+| Type check | Checked at run time (ArrayStoreException) | Generics, checked at compile time |
+| Dimensions | Can be multi-dimensional | A list of lists |
+| Length | length field | size() method |
+| Helpers | Arrays class | add, remove, contains, streams |
+> An array is fixed in size and can store primitives without boxing. A collection is easier to work with, so I use arrays mainly for fixed-size or performance-critical data.
+
+? Comparable vs Comparator
+= Difference between comparator and comparable, explain with example?
+= Difference between comparable and comparator interface?
+| Point | Comparable | Comparator |
+| Package | java.lang | java.util |
+| Method | compareTo(other) | compare(a, b) |
+| Where it lives | Inside the class being sorted | In a separate class or a lambda |
+| How many orders | One natural order | As many as you like |
+| Change to the class | Needed | Not needed |
+| Example | String, Integer, LocalDate | Comparator.comparing(Employee::salary).thenComparing(Employee::name) |
+> Comparable is the one natural order built into the class. Comparator is an order I pass in, so I can sort the same class in several ways without touching it.
+
+? Fail-fast vs fail-safe iterator
+= What is fail-fast versus weakly consistent iteration?
+= Fail-Fast and Fail-Safe Iterator Difference?
+= Difference between fail-fast and fail-safe iterators in tabular format.
+| Point | Fail-fast | Fail-safe (snapshot or weakly consistent) |
+| If the collection changes | Throws ConcurrentModificationException, on a best-effort basis | Carries on |
+| Works on | The collection itself, checking modCount | A snapshot (CopyOnWriteArrayList) or the live map (ConcurrentHashMap) |
+| Sees new elements | Not applicable | Snapshot: no. Weakly consistent: maybe |
+| Memory | No extra | A copy on each write for CopyOnWriteArrayList |
+| Examples | ArrayList, HashMap, HashSet | CopyOnWriteArrayList, ConcurrentHashMap |
+> Fail-safe is an informal name. The Java documentation says snapshot or weakly consistent. To remove while looping I use iterator.remove() or removeIf.
+
+? Iterator vs ListIterator vs Enumeration
+| Point | Iterator | ListIterator | Enumeration |
+| Works with | Any Collection | Lists only | Old classes: Vector, Hashtable |
+| Direction | Forward | Forward and backward | Forward |
+| Can change | remove | add, set and remove | Nothing |
+| Gives an index | No | nextIndex, previousIndex | No |
+> Iterator is the general one, ListIterator adds moving backward and editing, and Enumeration is the legacy version without remove.
+
+? ArrayList vs Vector vs CopyOnWriteArrayList
+| Point | ArrayList | Vector | CopyOnWriteArrayList |
+| Thread safe | No | Yes, each method is synchronized | Yes |
+| Growth | About 1.5 times | Doubles by default | New array on every write |
+| Reads | Fast | Locked | Fast, no lock |
+| Writes | Fast | Locked | Expensive, copies the array |
+| Iterator | Fail-fast | Fail-fast | Snapshot |
+| Use it for | Normal lists | Nothing new, it is legacy | Many reads and few writes, such as listener lists |
+> ArrayList normally. For a shared list with many reads and rare writes, CopyOnWriteArrayList. Vector is legacy.
+
+? Queue vs Deque vs Stack
+| Point | Queue | Deque | Stack |
+| Order | First in, first out (PriorityQueue: by priority) | Both ends | Last in, first out |
+| Add | offer | offerFirst, offerLast | push |
+| Remove | poll | pollFirst, pollLast | pop |
+| Type | Interface | Interface that extends Queue | Old class that extends Vector |
+| Use | ArrayDeque, PriorityQueue | ArrayDeque | Use ArrayDeque instead |
+> For both a stack and a queue I use ArrayDeque. The Stack class is synchronized legacy code.
+
+? Collection vs Collections
+| Point | Collection | Collections |
+| What it is | An interface | A utility class |
+| Purpose | Parent of List, Set and Queue | Static helper methods |
+| Examples | add, remove, size, stream | sort, reverse, unmodifiableList, synchronizedList |
+> Collection is the root interface. Collections, with an s, is a class of static helpers.
+
+? Collections.unmodifiableList vs List.of vs List.copyOf
+= What is an immutable collection versus an unmodifiable view?
+| Point | Collections.unmodifiableList(list) | List.of(...) | List.copyOf(list) |
+| Since | Java 1.2 | Java 9 | Java 10 |
+| Kind | A read-only view | Unmodifiable list | Unmodifiable copy |
+| If the source list changes | The view changes too | No source list | Not affected |
+| Nulls | Allowed | NullPointerException | NullPointerException |
+| Changing it | UnsupportedOperationException | UnsupportedOperationException | UnsupportedOperationException |
+> A view still shows later changes to the original list, a copy does not. In every case the elements themselves can still be mutable.
+
+@core-java
+? Abstract class vs interface
+= What is the difference between abstract class and interface?
+= Abstract classes versus interfaces
+| Point | Abstract class | Interface |
+| Inheritance | A class extends one | A class implements many |
+| Fields | Any kind | public static final constants only |
+| Constructor | Yes | No |
+| Methods with a body | Yes | default and static since Java 8, private since Java 9 |
+| Access of methods | Any | public, or private helpers |
+| Holds state | Yes | No |
+| Use it for | Shared state and code for close relatives | A contract that unrelated classes can follow |
+> An interface says what a class can do, an abstract class shares state and code between related classes. I start with an interface and add an abstract class only when there is code to share.
+
+? Overloading vs overriding
+= What is overloading versus overriding?
+= Difference between method overloading and overriding?
+| Point | Overloading | Overriding |
+| Where | Same class, or a subclass | Subclass |
+| Parameters | Must differ | Must be the same |
+| Return type | Can be anything | Same or a subtype (covariant) |
+| Chosen at | Compile time | Run time, by the real object |
+| Access | Any | Cannot be more restrictive |
+| Checked exceptions | Any | Same, narrower or none |
+| static, private, final methods | Can be overloaded | Cannot be overridden (static is hidden) |
+> Overloading is the same name with different parameters, chosen by the compiler. Overriding replaces a parent method and is chosen at run time by the object's type.
+
+? == vs equals() vs hashCode()
+= What is the difference between == and equals()?
+| Point | == | equals() | hashCode() |
+| Compares | Primitives by value, objects by reference | Logical equality, as the class defines it | Gives an int used to pick a bucket |
+| Can be overridden | No | Yes | Yes |
+| Default in Object | Not applicable | Same as == | Based on identity |
+| Null | Safe | Throws if called on null, so use Objects.equals | Same, use Objects.hashCode |
+| Rule | None | Reflexive, symmetric, transitive, consistent | Equal objects must have equal hash codes |
+> == checks whether it is the same object, equals checks whether it means the same thing. When I override equals I always override hashCode, or HashMap and HashSet will not find the object.
+
+? String vs StringBuilder vs StringBuffer
+= StringBuilder versus StringBuffer?
+| Point | String | StringBuilder | StringBuffer |
+| Mutable | No | Yes | Yes |
+| Thread safe | Yes, because it cannot change | No | Yes, methods are synchronized |
+| Speed when joining in a loop | Slow, a new object each time | Fastest | A little slower |
+| Uses the string pool | Literals do | No | No |
+| equals compares text | Yes | No, uses Object equals | No, uses Object equals |
+> String for fixed text, StringBuilder for building text in a loop, and StringBuffer almost never, because sharing a buffer between threads is rare.
+
+? String literal vs new String()
+= What is String pool versus a newly allocated String?
+| Point | "abc" | new String("abc") |
+| Where | String pool, inside the heap | A separate object on the heap |
+| Reused | Yes | No |
+| == with another "abc" literal | true | false |
+| equals with "abc" | true | true |
+| intern() | Returns the same object | Returns the pooled object |
+> Literals share one pooled object, new String always makes another. That is why text should be compared with equals.
+
+? final vs finally vs finalize
+= Difference between final, finally and finalize?
+| Point | final | finally | finalize() |
+| What it is | Keyword | Block after try and catch | Method of Object |
+| Purpose | Variable cannot be reassigned, method cannot be overridden, class cannot be extended | Runs cleanup whether or not an exception happens | Was called before garbage collection |
+| When it runs | Compile time rule | After try or catch, except when the JVM stops (System.exit) | No guarantee at all |
+| Today | Use it freely | Prefer try-with-resources for closing | Deprecated since Java 9, for removal since Java 18 |
+> Three unrelated things with similar names. For cleanup I use try-with-resources and never finalize.
+
+? Checked vs unchecked exception vs Error
+= What is a checked exception versus an unchecked exception?
+= Difference between error and Exception?
+| Point | Checked exception | Unchecked exception | Error |
+| Parent | Exception, but not RuntimeException | RuntimeException | Error |
+| Compiler forces handling | Yes | No | No |
+| Usual cause | Something outside the program | A bug or wrong input | A serious JVM or environment problem |
+| Handle it | Recover or pass on | Fix the code or validate | Normally do not catch |
+| Examples | IOException, SQLException | NullPointerException, IllegalArgumentException | OutOfMemoryError, StackOverflowError |
+| Spring rolls back by default | No | Yes | Yes |
+> Checked means the caller must deal with it, unchecked usually means a bug, and an Error is something the application normally cannot recover from. In Spring, checked exceptions need rollbackFor to roll back.
+
+? throw vs throws
+= What is throw versus throws?
+| Point | throw | throws |
+| Purpose | Raises an exception | Declares that a method may raise one |
+| Where | Inside a method body | In the method signature |
+| Followed by | One exception object | One or more exception classes |
+| Example | throw new IllegalStateException("closed") | void read() throws IOException |
+> throw does it, throws warns about it.
+
+? Static vs instance members
+= Static Vs Non Static Variable in Java?
+| Point | static | Instance (non-static) |
+| Belongs to | The class | Each object |
+| Copies | One per class | One per object |
+| Created | When the class is initialized | When the object is created |
+| Called with | ClassName.member | object.member |
+| Uses this and instance fields | No | Yes |
+| Overriding | Not possible, only hiding | Possible |
+> A static member is shared by the whole class. Shared mutable static fields need care, because every thread sees the same one.
+
+? Encapsulation vs abstraction
+| Point | Encapsulation | Abstraction |
+| Idea | Keep data and its rules together, hide the inside | Show what something does, hide how |
+| Done with | private fields and methods that protect the rules | Interfaces and abstract classes |
+| Level | Class implementation | Design |
+| Example | Account.withdraw() checks the balance | PaymentGateway with card and UPI versions |
+> Encapsulation protects the state, abstraction hides the detail behind a simpler contract.
+
+? Composition vs inheritance vs aggregation
+= What is composition versus inheritance?
+| Point | Inheritance | Composition | Aggregation |
+| Relation | is-a | has-a, owns it | has-a, only uses it |
+| Lifetime | One object | The part ends with the owner | The part lives on its own |
+| Coupling | Tight, changes in the parent can break children | Loose | Loose |
+| Change at run time | No | Yes, swap the part | Yes |
+| Example | Dog extends Animal | Order has its OrderLines | Team has Players |
+> I prefer composition because the part can be replaced and tested alone. I use inheritance only for a true is-a relation that keeps the parent's promises.
+
+? Shallow copy vs deep copy in Java
+| Point | Shallow copy | Deep copy |
+| Copies | Fields, so nested objects are shared | Nested objects too |
+| Change to a nested object | Seen in both | Seen in one |
+| Cost | Cheap | More work |
+| How | clone(), new ArrayList<>(list) | Copy constructor, mapping code, serialization |
+> new ArrayList<>(list) is a shallow copy: a new list with the same element objects. I use copy constructors, or immutable objects so that no deep copy is needed.
+
+? Primitive vs wrapper class
+| Point | Primitive (int) | Wrapper (Integer) |
+| Can be null | No | Yes |
+| Default field value | 0 or false | null |
+| In collections and generics | No | Yes |
+| Memory and speed | Small and fast | An object, slower |
+| Comparing | == is right | Use equals, because == only appears to work for cached values from -128 to 127 |
+| Risk | None | Unboxing null throws NullPointerException |
+> Primitives for calculation, wrappers when null has a meaning or a collection needs an object. Never compare Integer objects with ==.
+
+? Interface vs functional interface
+= What is the difference between functional interface and interface?
+| Point | Interface | Functional interface |
+| Abstract methods | Any number | Exactly one |
+| Can be a lambda | No, unless it has just one | Yes |
+| default and static methods | Allowed | Allowed |
+| Annotation | None | @FunctionalInterface, optional but checked by the compiler |
+| Examples | List, Repository | Runnable, Predicate, Function, Supplier |
+> A functional interface is an interface with exactly one abstract method, so a lambda can implement it.
+
+? Lambda vs anonymous class
+= Lambda versus anonymous class?
+| Point | Lambda | Anonymous class |
+| Implements | One functional interface | Any interface or class |
+| this means | The surrounding object | The anonymous object |
+| Own fields | No | Yes |
+| Compiled to | invokedynamic, usually no extra class file | A separate class file |
+| New scope | No, cannot reuse a local variable name | Yes |
+> A lambda is shorter and this still means the outer object. I need an anonymous class for several methods, for fields, or to extend a class.
+
+? Serializable vs Externalizable
+| Point | Serializable | Externalizable |
+| Methods to write | None (marker interface) | writeExternal and readExternal |
+| Who controls the format | The JVM | You |
+| Constructor when reading | Not called for the serializable class | Public no-argument constructor is called |
+| transient | Respected | Not needed, you choose what to write |
+> Serializable is automatic, Externalizable gives full control. For services I use JSON, Avro or Protobuf, because Java deserialization of untrusted data is a security risk.
+
+? JDK vs JRE vs JVM
+= What is JDK versus JRE versus JVM?
+| Point | JVM | JRE | JDK |
+| What it is | Runs bytecode | JVM plus the class libraries | JRE tools plus the compiler and developer tools |
+| Needed to | Execute | Run programs | Build and run programs |
+| Contains | Class loader, interpreter, JIT, garbage collector | JVM and libraries | javac, jar, jshell, jlink, jcmd |
+| Since Java 11 | Part of the JDK | Oracle ships no separate JRE, use jlink for a small runtime | Download this |
+> JVM runs it, JRE is what is needed to run, JDK is what is needed to develop.
+
+? Constructor vs setter vs field injection
+= What is constructor versus field injection?
+= Difference between Constructor Injection & Setter Injection?
+| Point | Constructor | Setter | Field (@Autowired) |
+| final fields | Yes | No | No |
+| Required dependencies | Guaranteed | Can be forgotten | Hidden inside the class |
+| Optional dependencies | Awkward | Good fit | Possible |
+| Unit test without Spring | Easy, call new | Easy | Needs reflection |
+| Circular dependency | Fails at startup, which is useful | Hides it | Hides it |
+> Constructor injection for everything required, setter only for something optional, and no field injection in production code.
+
+? execute() vs submit()
+= What is execute() versus submit() on ExecutorService?
+= Execute() vs submit()?
+| Point | execute() | submit() |
+| Declared in | Executor | ExecutorService |
+| Accepts | Runnable | Runnable or Callable |
+| Returns | Nothing | Future |
+| An exception in the task | Goes to the thread's uncaught exception handler | Kept in the Future, appears on get() as ExecutionException |
+> submit gives me a Future, but it silently keeps exceptions unless I call get. That is a common reason for errors that never reach the log.
+
+? shutdown() vs shutdownNow() vs close()
+= Shutdown() vs shutdownNow()?
+| Point | shutdown() | shutdownNow() | close() |
+| New tasks | Rejected | Rejected | Rejected |
+| Waiting tasks | Still run | Returned as a list, not run | Still run |
+| Running tasks | Finish | Interrupted, may ignore it | Finish |
+| Waits for the end | No, use awaitTermination | No | Yes |
+| Since | Java 5 | Java 5 | Java 19, so try-with-resources works in Java 21 |
+> shutdown, then awaitTermination with a limit, then shutdownNow if tasks remain. In Java 21 try-with-resources calls close for me.
+
+? thenCombine vs allOf vs anyOf
+= ThenCombine vs allOf vs anyOf?
+| Point | thenCombine | allOf | anyOf |
+| Waits for | Two futures | All of them | The first to finish |
+| Result | Your function of both results | Void, so read each with join | Object of the first one |
+| If one fails | Fails | Fails, after all have finished | Fails if the first to finish failed |
+> thenCombine for two typed results, allOf for many, anyOf for the fastest answer.
+
+? exceptionally vs handle vs whenComplete
+= Exceptionally versus handle?
+| Point | exceptionally | handle | whenComplete |
+| Runs on | Failure only | Success and failure | Success and failure |
+| Can change the result | Yes, gives a fallback | Yes | No |
+| Receives | Throwable | result, Throwable | result, Throwable |
+| Use it for | A default value | Turning both cases into one result | Logging and metrics |
+> exceptionally is like catch, handle is catch plus map, and whenComplete is like finally.
+
+? JDK dynamic proxy vs CGLIB
+= JDK dynamic proxy vs CGLIB?
+| Point | JDK dynamic proxy | CGLIB |
+| Needs | An interface | A class that is not final |
+| How | Implements the interface | Creates a subclass |
+| final methods | Not applicable | Not intercepted |
+| Spring Boot default | Only if proxyTargetClass is false | Yes |
+| Calls inside the same class | Not intercepted | Not intercepted |
+> Both only intercept calls that come through the proxy. That is why @Transactional does nothing on a call from the same class.
+
+? Comparing wildcards: ? extends T vs ? super T
+= Wildcard versus type parameter?
+| Point | List<? extends T> | List<? super T> | <T> type parameter |
+| Read as | T | Object only | T |
+| Add a T | No | Yes | Yes |
+| Use when the list | Produces values | Consumes values | Types must match each other |
+| Example | sum(List<? extends Number>) | addAll(List<? super Integer>) | <T> T first(List<T> list) |
+> PECS: producer extends, consumer super. I use a named type parameter when two places must be the same type.
+
+@concurrency
+? volatile vs synchronized vs AtomicInteger
+= What is volatile versus synchronized?
+= Difference between Volatile and Synchronize keyword?
+= What is volatile vs AtomicInteger?
+| Point | volatile | synchronized | AtomicInteger |
+| Other threads see the change | Yes | Yes | Yes |
+| count++ is safe | No | Yes | Yes, with incrementAndGet |
+| Blocks threads | No | Yes | No, retries with compare-and-set |
+| Applies to | A field | A method or block | One int value |
+| Use it for | A stop flag, publishing a reference | Several steps that belong together | Counters |
+> volatile gives visibility but not atomicity. For one counter I use an atomic class, for a rule across several fields a lock.
+
+? synchronized vs ReentrantLock
+= What is synchronized versus ReentrantLock?
+| Point | synchronized | ReentrantLock |
+| Released | Automatically | You call unlock() in finally |
+| Try without waiting | No | tryLock(), with an optional time limit |
+| Interrupt while waiting | No | lockInterruptibly() |
+| Fair order | No | Optional |
+| Conditions | One, with wait and notify | Many, with newCondition() |
+| Virtual threads | Blocking inside it pins the carrier in Java 21 to 23, fixed in Java 24 | Does not pin |
+> synchronized for simple cases, because it cannot be left locked by mistake. ReentrantLock when I need a time limit, fairness, or several conditions.
+
+? wait() vs sleep() vs join() vs yield()
+= What is wait() versus sleep()?
+= What is the difference between the wait() and sleep() methods in Java concurrency?
+| Point | wait() | sleep() | join() | yield() |
+| Class | Object | Thread | Thread | Thread |
+| Releases the lock | Yes | No | No, except the thread object's own lock | No |
+| Needs synchronized | Yes | No | No | No |
+| Ends when | notify, notifyAll, time limit or interrupt | Time is over or interrupt | The other thread ends | At once, it is only a hint |
+| Use it for | Waiting for a condition, in a while loop | A pause | Waiting for a thread | Almost never |
+> The main point: wait gives up the lock, sleep keeps it. wait must be in a loop that checks the condition again.
+
+? start() vs run()
+= Difference between start() and run() method in java?
+| Point | start() | run() |
+| New thread | Yes | No, runs in the current thread |
+| Calling it twice | IllegalThreadStateException | Allowed, it is a normal method |
+| Runs | At the same time as the caller | Before the caller continues |
+> start asks the JVM for a new thread that then calls run. Calling run directly is only a method call.
+
+? Runnable vs Callable
+= What is Runnable versus Callable?
+| Point | Runnable | Callable |
+| Method | void run() | V call() |
+| Returns a value | No | Yes |
+| Checked exceptions | Not allowed | Allowed |
+| Run with | Thread, execute, submit | submit, invokeAll |
+| Since | Java 1.0 | Java 5 |
+> Callable when I need a result or a checked exception, otherwise Runnable.
+
+? Extending Thread vs implementing Runnable
+= What is difference between creating thread extending thread class and implementing runnable interface?
+| Point | extends Thread | implements Runnable |
+| Can extend another class | No | Yes |
+| Task and thread | Mixed together | Separate |
+| Works with thread pools | Not naturally | Yes |
+| Can be a lambda | No | Yes |
+> Runnable, because the task stays separate from how it runs, so the same task works with a pool or a virtual thread.
+
+? Future vs CompletableFuture
+= What is Future versus CompletableFuture?
+| Point | Future | CompletableFuture |
+| Get the result | get() blocks | Callbacks, or join() |
+| Chain steps | No | thenApply, thenCompose |
+| Combine several | No | thenCombine, allOf, anyOf |
+| Handle errors | Try and catch around get() | exceptionally, handle |
+| Complete it yourself | No | complete() |
+| Since | Java 5 | Java 8 |
+> Future only lets me wait. CompletableFuture lets me describe what happens next. I pass my own executor for blocking calls instead of using the common pool.
+
+? thenApply vs thenCompose vs thenAccept
+= What is the difference between thenApply and thenCompose?
+| Point | thenApply | thenCompose | thenAccept |
+| Function returns | A value | Another CompletableFuture | Nothing |
+| Similar to | map | flatMap | forEach |
+| Result type | CompletableFuture<U> | CompletableFuture<U>, not nested | CompletableFuture<Void> |
+| Use it for | Changing the result | A second async call that needs the first result | Using the result at the end |
+> thenApply is map and thenCompose is flatMap. thenCompose avoids a future inside a future.
+
+? runAsync vs supplyAsync
+= RunAsync vs supplyAsync?
+| Point | runAsync | supplyAsync |
+| Takes | Runnable | Supplier |
+| Returns | CompletableFuture<Void> | CompletableFuture<T> |
+| Use it for | Work without a result | Work with a result |
+> supplyAsync when I need a value back. Both use the common pool unless I pass an executor.
+
+? get() vs join() on CompletableFuture
+| Point | get() | join() |
+| Exceptions | Checked: InterruptedException, ExecutionException | Unchecked: CompletionException |
+| Time limit | get(5, SECONDS) | No, use orTimeout first |
+| In streams | Awkward | Easy |
+> Both block. join is easier inside lambdas because its exception is unchecked.
+
+? CountDownLatch vs CyclicBarrier vs Semaphore
+= CountDownLatch versus CyclicBarrier?
+| Point | CountDownLatch | CyclicBarrier | Semaphore |
+| Idea | Wait until a count reaches zero | A group waits for each other | A limited number of permits |
+| Reusable | No | Yes | Yes |
+| Who waits | Usually one thread | All the threads | Whoever finds no permit |
+| Methods | countDown, await | await | acquire, release |
+| Example | Start after 3 services are ready | Steps that all workers finish together | At most 10 calls at once |
+> A latch is one time, a barrier can be used again, and a semaphore limits how many run at once.
+
+? Executor vs ExecutorService vs ScheduledExecutorService
+= Executor vs ExecutorService?
+| Point | Executor | ExecutorService | ScheduledExecutorService |
+| Methods | execute | submit, invokeAll, shutdown | schedule, scheduleAtFixedRate |
+| Returns a Future | No | Yes | ScheduledFuture |
+| Can be shut down | No | Yes | Yes |
+| Use it for | Accepting any way of running | Thread pools | Delayed or repeated work |
+> Each one extends the one before it. ExecutorService is the one I normally use.
+
+? ConcurrentHashMap vs Collections.synchronizedMap
+= Difference between concurrent map and synchronized map?
+| Point | ConcurrentHashMap | synchronizedMap |
+| Lock | One bin on write | One lock for everything |
+| Reads | Normally without a lock | Locked |
+| Nulls | Not allowed | As the wrapped map allows |
+| Iterating | Safe, weakly consistent | You must synchronize on the map yourself |
+| Keeps the order of a wrapped map | No | Yes, for example a LinkedHashMap |
+> ConcurrentHashMap scales much better. synchronizedMap is useful when I need the behaviour of the wrapped map.
+
+? Process vs thread
+| Point | Process | Thread |
+| Memory | Its own | Shares the heap of its process, has its own stack |
+| Cost to create | Higher | Lower |
+| Communication | Sockets, pipes, files | Shared objects, with synchronization |
+| If it crashes | Others keep running | An uncaught exception ends that thread; a JVM crash ends all |
+> Threads are cheaper and share memory, which is exactly why they need synchronization.
+
+? Concurrency vs parallelism
+| Point | Concurrency | Parallelism |
+| Meaning | Dealing with many tasks in the same period | Doing many tasks at the same instant |
+| Needs several cores | No | Yes |
+| Goal | Stay responsive, use waiting time | Finish calculations faster |
+| Java example | Virtual threads for I/O | parallelStream for CPU work |
+> Concurrency is about structure, parallelism is about running at the same instant.
+
+? Deadlock vs livelock vs starvation
+| Point | Deadlock | Livelock | Starvation |
+| What happens | Threads wait for each other forever | Threads keep reacting but make no progress | One thread never gets its turn |
+| Thread state | Blocked | Running | Ready or waiting |
+| Fix | Same lock order, tryLock with a limit | Random wait before retrying | Fair locks, shorter locked sections |
+> A deadlock shows up in a thread dump from jstack or jcmd. I prevent it by always taking locks in the same order.
+
+? Platform thread vs virtual thread
+= Platform thread vs virtual thread
+| Point | Platform thread | Virtual thread |
+| Is | A wrapper around an operating system thread | Managed by the JVM, runs on a carrier thread |
+| Memory | Usually about 1 MB of reserved stack | Small, grows on the heap |
+| How many | Thousands | Very many, even millions |
+| While blocked on I/O | Holds the OS thread | Leaves its carrier |
+| Pooling | Yes | No, create one per task |
+| Good for | CPU work | Many blocking calls |
+| Final since | Java 1.0 | Java 21 |
+> Virtual threads raise throughput for blocking work. They do not make a single request or a calculation faster, and the database pool is still a limit.
+
+@java8
+? map() vs flatMap()
+= What is map() versus flatMap() in Stream?
+= Map and flat map difference?
+| Point | map | flatMap |
+| Each element becomes | One element | Zero or more elements, from a stream |
+| Function returns | R | Stream<R> |
+| Nesting | Can leave Stream<List<R>> | Flattens one level |
+| Example | orders to order ids | orders to all their items |
+> map is one to one, flatMap is one to many and then flattened.
+
+? Collection vs Stream
+= Difference between Stream and Collection?
+| Point | Collection | Stream |
+| Stores data | Yes | No, reads from a source |
+| Use it again | Yes | No, only once |
+| Evaluation | Elements exist already | Lazy, starts with the terminal operation |
+| Changes the source | Can | Should not |
+| Loop | You write it (external) | Done for you (internal) |
+| Size | Finite | Can be infinite |
+> A collection holds data, a stream describes work on data.
+
+? map() vs mapToInt() vs mapToObj()
+| Point | map | mapToInt | mapToObj |
+| From | Stream<T> | Stream<T> | IntStream, LongStream, DoubleStream |
+| To | Stream<R> | IntStream | Stream<R> |
+| Boxing | Yes for numbers | No | Boxes only if you ask for a wrapper |
+| sum, average, max without a comparator | No | Yes | No |
+> mapToInt moves to primitives so that sum and average are available without boxing, and mapToObj or boxed moves back.
+
+? reduce() vs collect()
+= Stream API: collect vs reduce — when do you use which?
+| Point | reduce | collect |
+| Builds | One immutable value | A container, such as a List or Map |
+| Style | Makes a new value each step | Changes the container |
+| Examples | sum, max, product | toList, groupingBy, joining |
+| Wrong use | Joining text with + is O(n²) | Adding numbers one by one into a list |
+> reduce for a single value, collect for a container.
+
+? groupingBy() vs partitioningBy() vs toMap()
+= Stream API: partitioningBy vs groupingBy.
+= How do groupingBy and partitioningBy differ?
+| Point | groupingBy | partitioningBy | toMap |
+| Key | Any type | true or false | Any type |
+| Value | A list, or a downstream result | A list, or a downstream result | One value for each key |
+| Empty groups | Missing | Both keys always present | Missing |
+| Two elements, same key | Go into the same group | Go into the same group | IllegalStateException, unless you give a merge function |
+| Null | Null key throws NullPointerException | Not applicable | Null value throws NullPointerException |
+> groupingBy for many per key, partitioningBy for a yes or no split, toMap for one per key.
+
+? findFirst() vs findAny()
+= How do findFirst and findAny differ?
+| Point | findFirst | findAny |
+| Returns | The first in encounter order | Any element |
+| In a parallel stream | Must respect order, more work | Free to take the fastest |
+| Result can vary | No | Yes, in parallel |
+| Return type | Optional | Optional |
+> In a sequential stream they usually give the same element, but only findFirst promises it.
+
+? orElse() vs orElseGet() vs orElseThrow()
+= What is the difference between orElse and orElseGet in Optional?
+= OrElse versus orElseGet?
+| Point | orElse(value) | orElseGet(supplier) | orElseThrow(supplier) |
+| Default is evaluated | Always | Only when empty | Only when empty |
+| Good for | A constant | A costly default, such as a database call | A missing value that is an error |
+| Trap | orElse(createUser()) runs even when a value exists | None | Without an argument (Java 10) it throws NoSuchElementException |
+> orElse evaluates its argument every time, so for anything with a cost or a side effect I use orElseGet.
+
+? Optional.of() vs Optional.ofNullable() vs Optional.empty()
+= Explain the difference between Optional.of and Optional.ofNullable?
+| Point | of(value) | ofNullable(value) | empty() |
+| If the value is null | NullPointerException | Empty Optional | Not applicable |
+| Use when | It can never be null | It may be null | There is no result |
+> of when null would be a bug, ofNullable at the edge with code that can return null.
+
+? Predicate vs Function vs Consumer vs Supplier
+| Point | Predicate | Function | Consumer | Supplier |
+| Method | test | apply | accept | get |
+| Input | T | T | T | None |
+| Output | boolean | R | None | T |
+| Used in | filter, removeIf | map | forEach | orElseGet, Stream.generate |
+> Test, change, use, provide. Two-argument versions are BiPredicate, BiFunction and BiConsumer.
+
+? Sequential stream vs parallel stream
+= What is the difference between a sequential stream and a parallel stream in Java?
+| Point | Sequential | Parallel |
+| Threads | The calling thread | Common fork-join pool, plus the caller |
+| Order | Natural | forEach may be out of order, use forEachOrdered |
+| Good for | Most work | Large, CPU-heavy, independent work |
+| Bad for | Nothing special | I/O, small lists, LinkedList, shared state |
+> I stay sequential and use parallel only after measuring. Blocking calls in the common pool can slow the whole application.
+
+? jar vs war
+= Difference between jar and war?
+| Point | JAR | WAR |
+| Contains | Classes and resources | A web application with WEB-INF |
+| Runs | java -jar with an embedded server | Inside a servlet container such as Tomcat |
+| Spring Boot default | Yes | Only for an external server |
+| Fits containers | Very well | Less |
+> With Spring Boot I build an executable JAR with the server inside. WAR is for an existing external application server.
+
+@jvm
+? Stack vs heap memory
+= Difference between heap and stack memory in java?
+= Stack versus heap?
+= Explain the difference between the Heap and the Stack in terms of memory management.
+| Point | Stack | Heap |
+| Stores | Method frames, local variables, references | Objects and arrays |
+| Belongs to | One thread | All threads |
+| Freed | When the method returns | By the garbage collector |
+| Error when full | StackOverflowError | OutOfMemoryError: Java heap space |
+| Size flag | -Xss | -Xms and -Xmx |
+> The reference is on the stack and the object is on the heap. Each thread has its own stack, the heap is shared.
+
+? ClassNotFoundException vs NoClassDefFoundError
+| Point | ClassNotFoundException | NoClassDefFoundError |
+| Type | Checked exception | Error |
+| Cause | Loading by name failed, for example Class.forName | Class was there at compile time but missing at run time, or its static initializer failed |
+| Typical fix | Correct the name or add the dependency | Correct packaging or versions, find the first error in the log |
+> The first is a failed lookup by name, the second is a class the code was compiled with that cannot be loaded now.
+
+? Class.forName() vs ClassLoader.loadClass()
+= What is the difference between Class.forName() and ClassLoader.loadClass() in Java?
+| Point | Class.forName(name) | classLoader.loadClass(name) |
+| Loads the class | Yes | Yes |
+| Runs static blocks | Yes | No, not until first use |
+| Class loader | The caller's | The one you call it on |
+| Example | Old JDBC driver loading | Plugins and frameworks |
+> forName also initializes the class, loadClass only loads it.
+
+? Young generation vs old generation
+= What is young versus old generation?
+| Point | Young | Old |
+| Holds | New objects | Objects that survived several collections |
+| Collected by | Minor (young) GC | Mixed, old or full GC |
+| How often | Often | Rarely |
+| Pause | Usually short | Can be longer |
+| Areas | Eden and survivor spaces | One area, or old regions in G1 |
+> Most objects die young, so collecting the small young area often is cheap. An old generation that keeps growing after GC points to a leak.
+
+? Strong vs soft vs weak vs phantom reference
+| Point | Strong | Soft | Weak | Phantom |
+| Collected | Never while reachable | When memory is low | At the next GC | After the object is finished with |
+| get() | The object | Object or null | Object or null | Always null |
+| Use it for | Normal code | Memory-sensitive caches | WeakHashMap, metadata for objects | Cleanup, with Cleaner |
+> Normal references are strong. WeakHashMap lets an entry disappear when nobody else uses its key.
+
+? @Profile vs @Conditional
+= What is @Profile vs @Conditional?
+| Point | @Profile | @Conditional |
+| Decides by | Active profile name | Any condition you write |
+| Spring Boot versions | None | @ConditionalOnProperty, @ConditionalOnMissingBean and more |
+| Use it for | dev, test and prod beans | Auto-configuration, feature switches |
+> @Profile is itself built on @Conditional. For an on and off switch I prefer @ConditionalOnProperty.
+
+@spring
+? @Component vs @Service vs @Repository vs @Controller
+= Explain the difference between Spring's @Component, @Service, and @Repository annotations...
+| Point | @Component | @Service | @Repository | @Controller |
+| Layer | Any | Business logic | Data access | Web |
+| Found by component scan | Yes | Yes | Yes | Yes |
+| Extra behaviour | None | None, it shows intent | Translates database exceptions to DataAccessException | Handles web requests |
+> They all register a bean. @Repository adds exception translation and @Controller adds request mapping. @Service mainly documents the role.
+
+? @Component vs @Bean
+= What is @Component versus @Bean?
+= What is the difference between @Bean and @Component annotations in Spring? When should we use each?
+| Point | @Component | @Bean |
+| Written on | A class | A method in a @Configuration class |
+| Object created by | Spring, through scanning | Your method |
+| Works for library classes | No | Yes |
+| Several beans of one class | Not directly | Yes, one method each |
+> @Component for my own classes, @Bean for classes I cannot annotate or that need setup code.
+
+? @Controller vs @RestController
+= What is difference between @Restcontroller and @Controller?
+| Point | @Controller | @RestController |
+| Method returns | A view name | The response body, usually JSON |
+| Contains | @Component | @Controller and @ResponseBody |
+| Use it for | HTML pages | REST APIs |
+> @RestController is @Controller plus @ResponseBody on every method.
+
+? BeanFactory vs ApplicationContext
+= BeanFactory versus ApplicationContext?
+| Point | BeanFactory | ApplicationContext |
+| Creates singletons | When first asked | At startup |
+| Events, messages, resources | No | Yes |
+| Finds bean post processors itself | No | Yes, so AOP and annotations work |
+| Used in practice | Rarely directly | Always |
+> ApplicationContext extends BeanFactory. Creating singletons at startup means mistakes show up early.
+
+? Singleton vs prototype scope
+= What is Spring Bean singleton versus prototype scope?
+| Point | singleton | prototype |
+| Instances | One per container | A new one each time it is requested |
+| Default | Yes | No |
+| Destroy callback | Called | Not called |
+| State | Must be stateless or thread safe | Can hold state |
+| Injected into a singleton | Normal | Created once only, use ObjectProvider for a new one |
+> Singleton beans are shared by all requests, so they must not keep request data in fields.
+
+? REQUIRED vs REQUIRES_NEW vs NESTED
+= What is @Transactional REQUIRED versus REQUIRES_NEW?
+= REQUIRED versus REQUIRES_NEW propagation
+| Point | REQUIRED | REQUIRES_NEW | NESTED |
+| Existing transaction | Joins it | Suspends it and starts another | Makes a savepoint in it |
+| Connections | One | Two at the same time | One |
+| Inner failure | Marks the whole transaction for rollback | Rolls back only the inner one | Goes back to the savepoint |
+| Outer failure | Everything rolls back | The inner one stays committed | Everything rolls back |
+| Use it for | Default | An audit log that must stay | Optional parts, with JDBC |
+> REQUIRES_NEW holds a second connection while the first waits, so under load it can exhaust the pool.
+
+? RestTemplate vs WebClient vs RestClient vs Feign
+= What is the difference between RestTemplate, RestClient and WebClient?
+= WebClient versus RestTemplate
+| Point | RestTemplate | RestClient | WebClient | OpenFeign |
+| Style | Blocking, many overloaded methods | Blocking, fluent | Non-blocking, reactive | An interface with annotations |
+| Since | Spring 3 | Spring 6.1, Boot 3.2 | Spring 5 | Spring Cloud |
+| Streaming and high concurrency | No | With virtual threads | Yes | No |
+| Use it for | Old code | New blocking code | Reactive applications | Simple service-to-service calls |
+> For new blocking code I choose RestClient, for reactive code WebClient. Whichever I use, I always set timeouts.
+
+? Filter vs interceptor vs AOP
+= What is filter versus interceptor?
+| Point | Filter | HandlerInterceptor | AOP aspect |
+| Belongs to | Servlet container | Spring MVC | Spring beans |
+| Runs | Before DispatcherServlet | Around the controller | Around any bean method |
+| Knows the controller method | No | Yes | Yes, and its arguments |
+| Can change request or response body | Yes, by wrapping | Hardly | Arguments and return value |
+| Use it for | Security, CORS, correlation id | Login checks, timing | Transactions, auditing, retry |
+> From the outside in: filter, interceptor, aspect. Spring Security is built on filters.
+
+? Spring vs Spring Boot vs Spring MVC
+| Point | Spring Framework | Spring MVC | Spring Boot |
+| What it is | The core: dependency injection, AOP, transactions | The web part of Spring | Tools to start a Spring application quickly |
+| Setup | You write it | You write it | Auto-configuration and starters |
+| Server | External | External | Embedded Tomcat |
+| Extras | None | Controllers, views, REST | Actuator, configuration files, executable JAR |
+> Boot does not replace Spring. It sets up Spring and Spring MVC with good defaults.
+
+? @SpringBootApplication vs @EnableAutoConfiguration
+| Point | @SpringBootApplication | @EnableAutoConfiguration |
+| Contains | @SpringBootConfiguration, @EnableAutoConfiguration and @ComponentScan | Only auto-configuration |
+| Scans your packages | Yes, its own package and below | No |
+| Use it on | The main class | Rarely alone |
+> If a bean is not found, I first check that its package is below the main class.
+
+? @Qualifier vs @Primary
+| Point | @Primary | @Qualifier |
+| Written on | The default bean | The place where it is injected, and the bean |
+| Meaning | Use this one if nobody says otherwise | Use exactly this one |
+| If both are present | Loses | Wins |
+> @Primary sets the default, @Qualifier makes a choice for one place.
+
+? @Value vs @ConfigurationProperties
+| Point | @Value | @ConfigurationProperties |
+| Reads | One property | A group with a prefix |
+| Loose names (max-size, maxSize) | Limited | Full |
+| Validation with @Validated | No | Yes |
+| Expressions #{...} | Yes | No |
+| Use it for | One or two values | Real configuration classes, for example a record |
+> For more than two related values I use @ConfigurationProperties, because it is typed, validated and easy to test.
+
+? Autowiring byName vs byType
+= Difference Between byName and byType?
+| Point | byName | byType |
+| Matches | Bean id with the property name | Class or interface |
+| Two beans of the same type | Works | NoUniqueBeanDefinitionException |
+| No match | Property stays empty | Property stays empty (with @Autowired it fails) |
+| @Autowired | Fallback when several types match | First choice |
+> @Autowired matches by type first and then uses @Qualifier or the parameter name.
+
+? IoC vs dependency injection
+= What is inversion of control and what are difference between DI and IOC explain in tabular form?
+| Point | Inversion of Control | Dependency Injection |
+| What it is | A principle: the framework controls creation and flow | One way to do it |
+| Meaning | You do not create or call everything yourself | Needed objects are passed in |
+| Other ways | Service locator, events, template method | Constructor, setter, field |
+| In Spring | The container | How the container joins beans |
+> IoC is the idea and DI is the technique.
+
+? Spring MVC vs WebFlux
+| Point | Spring MVC | WebFlux |
+| Model | One thread for each request | A few event-loop threads |
+| Returns | Objects | Mono and Flux |
+| Server | Tomcat, Jetty | Netty by default |
+| Database | JDBC, JPA | R2DBC, reactive drivers |
+| Debugging | Simple | Harder |
+| Fits | Most applications, also with virtual threads | Streaming, very many slow connections |
+> With Java 21 virtual threads, MVC handles many blocking requests well, so I choose WebFlux only for streaming or a fully reactive stack.
+
+@hibernate
+? Hibernate get() vs load()
+= What is the difference between get() and load() in hibernate?
+| Point | get() | load() |
+| Returns | The real object | A proxy, normally without a query |
+| Row does not exist | null | ObjectNotFoundException, when the proxy is first used |
+| Database call | At once, if not already in the session or second-level cache | Only when you read a field other than the id |
+| Outside the session | Works | LazyInitializationException, if not loaded yet |
+| Use it for | Reading data, or when the row may be missing | Setting a foreign key when you know the row exists |
+| JPA method | find() | getReference() |
+| Spring Data method | findById(), returns Optional | getReferenceById() |
+| Today | Deprecated in Hibernate 7, use find() | Deprecated in Hibernate 6, removed in 7 |
+> get goes to the database and returns null if nothing is there. load returns a proxy and fails later. In current code I say find and getReference.
+
+? find() vs getReference()
+= What is EntityManager.find() versus getReference()?
+= What is Spring Data findById() versus getReferenceById()?
+| Point | find() / findById() | getReference() / getReferenceById() |
+| Returns | Entity or null / Optional | Proxy |
+| Query | At once, unless already managed or cached | When a field is first read |
+| Missing row | null or empty | EntityNotFoundException later |
+| Best use | Reading | order.setCustomer(em.getReference(Customer.class, id)) |
+> getReference saves a SELECT when I only need the foreign key.
+
+? persist() vs save() vs merge() vs saveOrUpdate()
+= What is persist() versus merge()?
+= What is difference between persist() and save()?
+= Explain the difference between `merge()` and `persist()` in JPA.
+| Point | persist() | save() (Hibernate) | merge() | saveOrUpdate() |
+| Standard JPA | Yes | No | Yes | No |
+| Returns | Nothing | The generated id | A managed copy | Nothing |
+| For | New objects | New objects | Detached or new objects | New or detached |
+| Your object becomes managed | Yes | Yes | No, use the returned one | Yes |
+| Today | Use it | Deprecated in 6, removed in 7 | Use it | Deprecated in 6, removed in 7 |
+> Do not mix this up with Spring Data save(), which calls persist for a new entity and merge for an existing one.
+
+? First-level vs second-level cache
+= What is first-level versus second-level cache?
+| Point | First level | Second level |
+| Belongs to | Session / EntityManager | SessionFactory, shared by all sessions |
+| On by default | Always | No, needs a provider and @Cache |
+| Lives | Until the session closes | Until it expires or is evicted |
+| Stores | Entity objects | Field values, not objects |
+| Good for | Automatic | Data that is read often and changes rarely |
+> The first level guarantees one object per row in a session. The second level is optional, and stale data is the risk when something else changes the database.
+
+? LAZY vs EAGER fetching
+= What is LAZY versus EAGER fetching?
+| Point | LAZY | EAGER |
+| Loads | When first used | Together with the parent |
+| Default for | @OneToMany, @ManyToMany | @ManyToOne, @OneToOne |
+| Risk | LazyInitializationException, N+1 queries | Too much data, and N+1 in JPQL queries |
+| Advice | Use for everything | Avoid, fetch per query instead |
+> I map everything LAZY and load what one use case needs with JOIN FETCH, an entity graph or a DTO projection.
+
+? CrudRepository vs JpaRepository vs PagingAndSortingRepository
+= What is difference between CRUD and JPA repository?
+= Difference between CrudRepository and JPARepository?
+| Point | CrudRepository | PagingAndSortingRepository | JpaRepository |
+| Adds | save, findById, delete | findAll(Pageable), findAll(Sort) | flush, saveAndFlush, deleteAllInBatch, getReferenceById |
+| findAll returns | Iterable | Page or Iterable | List |
+| Tied to JPA | No | No | Yes |
+> JpaRepository has everything and is the usual choice. In Spring Data 3 the paging repository no longer extends CrudRepository, but JpaRepository still offers both.
+
+? JPA vs Hibernate vs Spring Data JPA
+= What is JPA versus Hibernate?
+| Point | JPA | Hibernate | Spring Data JPA |
+| What it is | A specification | An implementation of JPA | A layer on top of JPA |
+| Gives | Annotations, EntityManager, JPQL | The engine, extra features, caching | Repositories, query methods |
+| Works alone | No | Yes | No, needs a JPA provider |
+> JPA is the contract, Hibernate does the work, and Spring Data JPA saves me from writing repository code.
+
+? JPQL vs Criteria API vs native query
+| Point | JPQL | Criteria API | Native SQL |
+| Written on | Entities and fields | Java objects | Tables and columns |
+| Works with any database | Yes | Yes | No |
+| Dynamic filters | Awkward | Good fit | Awkward |
+| Database features (window functions, hints) | Some | Some | All |
+> JPQL for fixed queries, Criteria or Specifications for search screens, native SQL for reports and database features.
+
+? flush() vs commit() vs clear()
+= What is flush() versus commit()?
+| Point | flush() | commit() | clear() |
+| Does | Sends pending SQL | Flushes, then makes it permanent | Forgets all managed entities |
+| Can still roll back | Yes | No | Yes |
+| Seen by others | No, at read committed | Yes | No change |
+> flush sends, commit saves for good. In a batch insert I call flush and clear every so many rows to keep memory low.
+
+? CascadeType.REMOVE vs orphanRemoval
+= What is CascadeType.REMOVE versus orphanRemoval?
+| Point | CascadeType.REMOVE | orphanRemoval = true |
+| Delete the parent | Children are deleted | Children are deleted |
+| Take a child out of the list | Child row stays | Child row is deleted |
+| Use it for | Children that end with the parent | Children that cannot exist without a parent |
+> orphanRemoval also deletes a child that I only remove from the collection. Neither belongs on @ManyToMany or @ManyToOne.
+
+? @JoinColumn vs mappedBy
+| Point | @JoinColumn | mappedBy |
+| Side | Owning side, usually the many side | Inverse side |
+| Writes the foreign key | Yes | No |
+| If you only change this side | Saved | Not saved |
+> Only the owning side writes the foreign key, so I keep a helper method that sets both sides.

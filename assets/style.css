@@ -453,6 +453,8 @@ a.btn:hover { text-decoration: none; }
 .guide .guide-by { margin: 2px 0 0; font-size: 13.5px; }
 .guide-b { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .guide .btn:hover { text-decoration: none; }
+.small-btn .by { color: var(--muted); font-weight: 400; }
+.explain.compare td:first-child { font-weight: 600; }
 .vid { position: fixed; z-index: 28; display: flex; flex-direction: column; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 50px rgba(10, 16, 40, .35); }
 .vid[hidden] { display: none; }
 .vid.docked { top: var(--top-h); right: 0; width: 50vw; bottom: var(--board-h, 0px); min-height: 220px; border-radius: 0; border-width: 0 0 0 1px; box-shadow: none; }
@@ -504,3 +506,9 @@ a.btn:hover { text-decoration: none; }
 .video-docked .sf-in { grid-template-columns: minmax(0, 1fr); gap: 16px; }
 @media (max-width: 900px) { .site-foot { margin-left: 0; } .sf-in { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 24px 18px 90px; } }
 @media print { .site-foot { margin: 0; } }
+
+/* long rows of buttons slide sideways on a phone */
+@media (max-width: 700px) {
+  .swipe { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 10px; }
+  .swipe > * { flex: none; }
+}
