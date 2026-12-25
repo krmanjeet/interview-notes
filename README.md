@@ -105,7 +105,7 @@ Rebuild it after `python build/build.py` with: `python build/standalone.py`.
 Press **Java** in the top bar (or `J`) to write and run Java. The editor floats over the page, half of the screen high: drag its title bar up or down to move it, drag its top or bottom edge to change the height, and double-click the title bar to go back to half. The ◨ button puts it beside the notes instead.
 
 - **Try it** on a Java example opens that example in the editor. It shows only on the 550 examples that compile.
-- A class and a main method are optional, and the common imports are added for you. Your code starts with an empty `main()` on Java 8; Java 11, 17, 21 and 25 can be chosen. An example that needs a newer Java selects it by itself.
+- A class and a main method are optional, and the common imports are added for you. Your code starts with a `Demo` class and its `main()`, on Java 8; Java 11, 17, 21 and 25 can be chosen. An example that needs a newer Java selects it by itself.
 - `Ctrl+Enter` runs the code. Put what the program reads from the keyboard in the **Input** tab.
 - Your own code is saved in this browser and stays separate from the examples ("My code" in the list).
 - The code is sent to Compiler Explorer (godbolt.org), or to Wandbox when that cannot be reached, so running needs the internet. Do not paste passwords or company code.
