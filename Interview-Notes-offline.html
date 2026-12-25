@@ -518,6 +518,58 @@ a.btn:hover { text-decoration: none; }
   .swipe { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 10px; }
   .swipe > * { flex: none; }
 }
+
+/* ---------------------------------------------------------------- Java editor */
+.java-btn { border: 0; background: none; cursor: pointer; }
+.java-btn[aria-pressed="true"] { background: var(--accent-2); color: var(--accent-text); }
+.jr { position: fixed; z-index: 24; top: var(--top-h); right: 0; bottom: var(--board-h, 0px); width: var(--java-w, 50vw); display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); }
+.jr[hidden], .jr [hidden] { display: none; }
+.jr-grip { position: absolute; left: -5px; top: 0; bottom: 0; width: 10px; cursor: ew-resize; touch-action: none; z-index: 2; }
+.jr-grip:hover, .jr-grip:focus-visible, .java-drag .jr-grip { background: linear-gradient(90deg, transparent 4px, var(--accent) 4px, var(--accent) 6px, transparent 6px); outline: none; }
+.java-drag { user-select: none; -webkit-user-select: none; }
+.jr-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 7px 6px 7px 14px; }
+.jr-head select { height: 34px; min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; padding: 0 6px; }
+.jr-pick { flex: 1 1 0; } .jr-ver { flex: none; }
+.jr-run { flex: none; height: 34px; min-width: 78px; border: 0; border-radius: 8px; padding: 0 14px; background: #0b7a53; color: #fff; font-weight: 600; font-size: 14px; cursor: pointer; }
+.jr-run:hover { background: #096544; }
+.jr-run.busy { background: #b42318; }
+.jr-ed { flex: 1.5 1 0; min-height: 90px; overflow: auto; display: flex; background: #0d1117; color-scheme: dark; scroll-padding: 24px 20px 24px 60px; }
+.jr-ed pre, .jr-ed textarea { margin: 0; border: 0; font: 13.5px/21px var(--mono); tab-size: 4; font-variant-ligatures: none; white-space: pre; letter-spacing: 0; }
+.jr-nums { position: sticky; left: 0; z-index: 1; flex: none; min-width: 46px; height: max-content; min-height: 100%; padding: 10px 12px 10px 8px; text-align: right; background: #0d1117; color: #7d8590; user-select: none; -webkit-user-select: none; }
+.jr-nums b { color: #ff7b72; }
+.jr-code { flex: 1 0 auto; display: grid; min-height: 100%; height: max-content; }
+.jr-code > * { grid-area: 1 / 1; padding: 10px 20px 10px 4px !important; }
+.jr-code .hl { background: none; pointer-events: none; }
+.jr-code textarea { width: 100%; height: 100%; resize: none; overflow: hidden; background: none; color: transparent; caret-color: #fff; outline: none; border-radius: 0; }
+.jr-code textarea::selection { background: rgba(90, 140, 255, .38); color: transparent; }
+.jr-low { flex: 1 1 0; min-height: 110px; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.jr-state { margin-left: auto; align-self: center; padding: 0 8px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.jr-out { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; }
+.jr-out pre { margin: 0 0 8px; font: 13.5px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.jr-bad { color: #b42318; }
+:root[data-theme="dark"] .jr-bad { color: #ff9c92; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .jr-bad { color: #ff9c92; } }
+.jr-hint { margin: 0 0 8px; font-size: 14px; color: var(--text-2); }
+.jr-line { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
+.jr-in { flex: 1; min-height: 0; resize: none; border: 0; outline-offset: -2px; padding: 10px 14px; background: var(--panel); color: var(--text); font: 13.5px/1.55 var(--mono); }
+.jr-foot { flex: none; padding: 5px 14px 7px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-2); }
+.jr-try { margin-left: auto; margin-right: 6px; }
+@media (min-width: 901px) {
+  .java-open main, .java-open .site-foot { margin-left: 0; margin-right: var(--java-w, 50vw); }
+  .java-open .sidebar { transform: translateX(-100%); }
+  .java-open main:not(:has(.lp)) { padding: 24px; }
+  .java-open .lp-in, .java-open .lp-watch, .java-open .sf-in { grid-template-columns: minmax(0, 1fr); }
+  .java-open .lp-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .java-open .bd-fab { right: calc(var(--java-w, 50vw) + 18px); }
+}
+@media (max-width: 900px) {
+  .jr { left: 0; width: auto; border-left: 0; }
+  .jr-grip { display: none; }
+  .jr-head { padding-left: 10px; } .jr-head b { display: none; }
+  .jr-ed pre, .jr-ed textarea, .jr-in, .jr-head select { font-size: 16px; }
+}
+@media print { .jr, .jr-try { display: none !important; } .java-open main, .java-open .site-foot { margin-right: 0; } }
+@media (max-width: 480px) { .topbar { gap: 8px; padding: 0 10px; } .top-link { padding: 8px 5px; } }
 </style>
 <style>pre { line-height: 125%; }
 td.linenos .normal { color: #6e7681; background-color: #0d1117; padding-left: 5px; padding-right: 5px; }
@@ -624,6 +676,7 @@ span.linenos.special { color: #e6edf3; background-color: #6e7681; padding-left: 
     <input id="search" type="search" placeholder="Search questions and answers…  ( / )" autocomplete="off" spellcheck="false">
     <button id="searchClear" class="search-clear" aria-label="Clear search" hidden>✕</button>
   </div>
+  <button class="top-link java-btn" id="javaBtn" type="button" title="Write and run Java beside the notes ( J )">☕ <span>Java</span></button>
   <a class="top-link" href="#/quiz" title="Random question">🎲 <span>Quiz me</span></a>
   <button class="icon-btn" id="themeBtn" aria-label="Toggle dark mode" title="Toggle dark mode">◐</button>
 </header>
@@ -651,11 +704,11 @@ span.linenos.special { color: #e6edf3; background-color: #6e7681; padding-left: 
     <div class="sf-in">
       <div><h2>Credits</h2>
         <p>Videos belong to their creators and play from YouTube: Love Babbar (CodeHelp), Apna College, NeetCode, Stephane Maarek, OpenAI, Anthropic, and the other channels, each named beside its videos.</p>
-        <p>Some system design diagrams come from <i>System Design Interview</i> by Alex Xu. Problem names and numbers follow LeetCode. “Popular” means the Blind 75 list.</p></div>
+        <p>Some system design diagrams come from <i>System Design Interview</i> by Alex Xu. Problem names and numbers follow LeetCode. “Popular” means the Blind 75 list. Java code runs on Compiler Explorer, or on Wandbox when that is busy.</p></div>
       <div><h2>Disclaimer</h2>
         <p>These are personal study notes and may contain mistakes, so check important facts in the official documentation. This site is not connected with, or endorsed by, the people and companies named here. All names and trademarks belong to their owners.</p></div>
       <div><h2>Interview Notes</h2>
-        <p>Version 1.5, December 2026</p>
+        <p>Version 1.6, December 2026</p>
         <p>Your progress and boards are saved only in this browser. <a href="#/prep">Save a backup</a> to keep a copy.</p></div>
     </div>
   </footer>
@@ -2377,22 +2430,24 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
     return { w: w, h: h, x: Math.min(Math.max(0, b.x), window.innerWidth - w), y: Math.min(Math.max(0, b.y), window.innerHeight - h) };
   }
   function layout() {
-    var open = !root.hidden;
-    root.classList.toggle('docked', pref.docked);
-    document.body.classList.toggle('video-docked', open && pref.docked);
+    var java = document.body.classList.contains('java-open'), open = !root.hidden, half = pref.docked && !java;
+    root.classList.toggle('docked', half);
+    document.body.classList.toggle('video-docked', open && half);
+    dockBtn.hidden = java;
     dockBtn.textContent = pref.docked ? '❐' : '◧';
     dockBtn.title = pref.docked ? 'Make it a small window' : 'Back to half of the screen';
     dockBtn.setAttribute('aria-label', dockBtn.title);
-    if (pref.docked || !pref.box) { root.style.cssText = ''; return; }
-    var b = clamp(pref.box);
+    if (half) { root.style.cssText = ''; return; }
+    var b = clamp(pref.box || small());
     root.style.cssText = 'left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px';
+  }
+  function small() {
+    var java = document.body.classList.contains('java-open'), w = Math.min(java ? 440 : 560, window.innerWidth - 24), h = Math.round(w * 9 / 16) + 130;
+    return java ? { w: w, h: h, x: 12, y: window.innerHeight - h - 12 } : { w: w, h: h, x: window.innerWidth - w - 16, y: topH() + 16 };
   }
   function dock(on) {
     pref.docked = on;
-    if (!on && !pref.box) {
-      var w = Math.min(560, window.innerWidth - 24), h = Math.round(w * 9 / 16) + 130;
-      pref.box = { w: w, h: h, x: window.innerWidth - w - 16, y: topH() + 16 };
-    }
+    if (!on && !pref.box) pref.box = small();
     save(); layout();
   }
   // follows the pointer until it is released; the iframe must not swallow the moves
@@ -2417,12 +2472,12 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
     track(e, head, function (dx, dy, ev) {
       if (!start) {
         if (Math.abs(dx) + Math.abs(dy) < 5) return;
-        if (pref.docked) {               // pulled off the half screen: becomes a window under the pointer
+        if (root.classList.contains('docked')) {               // pulled off the half screen: becomes a window under the pointer
           var old = pref.box || { w: Math.min(560, window.innerWidth - 24), h: 0 };
           var w = Math.min(old.w, window.innerWidth - 24), h = old.h || Math.round(w * 9 / 16) + 130;
           start = { w: w, h: h, x: e.clientX - fx * w, y: y };
           pref.docked = false;
-        } else start = { w: r.width, h: r.height, x: r.left, y: r.top };
+        } else { pref.docked = false; start = { w: r.width, h: r.height, x: r.left, y: r.top }; }
       }
       pref.box = clamp({ w: start.w, h: start.h, x: start.x + dx, y: start.y + dy });
       layout();
@@ -2506,6 +2561,387 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
       root.hidden = false; layout(); play(index);
     }
   };
+})();
+</script>
+<script>/* made by build/java_ok.js: Java examples that compile */
+window.NOTES_JAVA_OK='101wxyk 10eztm1 10s1q6g 10z2apo 10zxy71 119pezl 11gpx9p 11v4gbr 11x80x8 122cdvp 126c4on 12fiio4 12hk68m 12ijobb 12km3xb 12nhwuu 12ohgd6 12pmxrv 12zy1hp 130jbjz 131ds4r 132ecyt 13i69yp 13lo3i3 1404gf4 147c9st 147rjg7 148fqog 149s52s 14npamd 14uym7l 14zzrmb 151hzz8 152xvba 15l7yij 15u0iul 15w5gzh 1695v87 16bqi4x 16i4zfc 16yrwof 1729lli 174c6sm 1752qa9 179dndu 17r3x2h 17tsn60 17zecxf 181at67 1829m7x 185obdt 187m2sa 1885zq9 188dyet 18d4al9 18e7h7h 18ieuuz 18uaso6 18ybrra 18ytyeh 192c19k 193ft4g 193pacs 198l12q 19eg4ev 19gqb8u 19n2ows 19zd98t 1a1na0d 1a4qm05 1aefmvi 1aj9im5 1ak23vk 1akgbqh 1al3ed4 1asms6f 1au2h42 1awr5ad 1b0844g 1b0zg8a 1b43cu6 1b6di7h 1b7hu1z 1bf8hbl 1bfvy0s 1blqbyt 1bnkgg4 1br870b 1btdkxc 1btysq8 1bxf81z 1c0nmvk 1c6l058 1ccabjn 1cclji1 1d1e9z7 1d2pxlj 1dj9bx7 1dsv7rn 1dud64x 1dx49n6 1dyfmjj 1e24rqg 1ed4tcr 1eggvaj 1eqsizz 1evc6fj 1evr96y 1eytux 1f1w5x9 1f26wjg 1f6zvvw 1fbqekk 1fbx8nz 1feduhh 1fiti78 1fk1ts4 1fna3d6 1fpbpkm 1fstn96 1ft2q5l 1fzh3lq 1g4f4hi 1g7fu0a 1g99n88 1ga1ydn 1gb3n5x 1gdme5o 1gluso8 1gnojvs 1gxawcd 1gyr8e3 1gyv6pf 1h40umt 1h51phn 1h6o9ye 1hdr5rz 1hfyhtg 1hkbdyi 1hkygmz 1hmwqwi 1hyv30t 1iaenlt 1igojl1 1ihecyj 1ijx1mh 1ipb11a 1isj90b 1ixsphb 1j5p2w8 1jmbi5c 1jq4pfc 1jqufru 1jt71ga 1k0vu69 1k44zo0 1k8zt84 1kc4ot0 1ke4ymb 1kl95nu 1knuvep 1l2lrqm 1l6k053 1legt2y 1lipkun 1lj0dwf 1lqb7fb 1lqxz1r 1ltq4mz 1ma742l 1mk9jsc 1n49x32 1n50xpk 1n589vx 1ncf7i 1nf1f7x 1nmv8wt 1nw86u5 1nxs7u3 1o8zp38 1oayno6 1od6vwi 1odl3o0 1onwivt 1oqo1ck 1or03dk 1osz30h 1p8qsm3 1p9exde 1peknmc 1pr37td 1pt7qpl 1pulrqs 1pwkzzo 1pxh4po 1q0yh5j 1q2k9tr 1q5egvv 1q6e1cn 1q7uehh 1q8s9mj 1qho4vh 1qnwtro 1qofzse 1qowxl4 1qwklpz 1qz12do 1r0s8q4 1r4ho22 1r5or75 1respsj 1rijp7l 1rooejj 1rpy4mi 1rwxitb 1s1dj3m 1s3n90y 1sbym9 1seeulc 1si6tsq 1spzkmw 1sw8fjx 1swrpia 1tjg1od 1twqqx7 1txtr0n 1tz4h8s 1u13m3v 1u1qfki 1u2subl 1uaygfq 1ucd4bf 1ufhar5 1uq71mu 1uuroyo 1uw1kzi 1vde199 1vfm7cx 1vhv6yl 1vigdux 1vp5s6i 1vqi83 1vy7nku 1w1x22y 1w5nby 1weesr 1whs5a6 1wi2au1 1wqst8g 1wxzlj8 1wzs5xo 1x1cbkb 1x22dkw 1x6c7gr 1x7dlsi 1x8jsao 1xctfmb 1xk4aym 1xs8e3w 1xwc1qt 1xywhl8 1y1ii4d 1y215mw 1ybrx92 1ydvyin 1yhvuu3 1yqpbfp 1ytqwks 1yyf6xq 24kjzv 2620b8 2eo3e2 2zg6qb 3366mk 38o63f 3kds9o 3pvy9z 3q68px 44pcbn 4bfh8f 4dyz3j 4g18h0 4hxdqi 4krh0a 4lb93i 4tbyv7 4zdn9j 500hbx 539m8t 57dabf 5buwfj 5e7kcy 5gnwqh 5jcswb 5khicn 5lmx5m 5voql1 5yqvgy 5ztwzv 64pf4e 651qm8 6jjjho 6mdhpx 6virh9 6vnlpm 6z20wh 78ba5h 7cr066 7enbzf 7gcwo1 7myzkc 7oozg9 7ubzkk 7xmtlj 83n5ps 85k8dc 8cwrpi 8hjxf6 8lehrm 8lqwkx 8n0czy 8qrrju 8ravnk 8t1ns0 8tc8eh 8wxs7b 8xx00h 94tyjy 9kig9g 9q2e0y a1bgr2 a24ldh a79562 a8dmw a9sudj ahr6mo b1273u b3sjon b6aio7 bbbrfn bdmg89 bfj10y bh302z bjmf4s bpe93s bss1j8 bt4cgp c5v8nv ck2999 ckvghr clvike conj3o d27fi7 d8iykx dcis98 dgfxo8 dgmte8 dsht09 dvfloa e1738u eb0md2 en9lhe eqfs76 es2pvm evuhmf eyy1qb f3fuwn f40h6a f55qqj f6volq f8b74c fgqnc2 fj35ku foaxvp fxdoki gcipa9 gcvhpb gi5uar gljqkm grjjkn gtv3lb gxhv3j gzft7l h6oxjh h83pge h89egp hc524 hd7cc5 hiv8hj hm497e hnovgc hylcen hyzhwi ihxryo ijoa3f ilvcg inbn0h j91hs5 jb1v0q jeyony jfqyx4 jjw3m6 jkp7um jm5bvw jnd90f jprqql jqrcgb k336v2 k3ya7u k9blh9 k9tx35 kipfhm klbera kme2pj krhuex ktjdde kyz13n l0bikd l0sfz3 l9w3k8 ldn7o1 lnpet9 lpnl1t lw5tc3 lx4g49 m0idwh m9hkh0 n00mzk n1u3zn n30tta n8pobz n9hax1 n9hq94 na2s6c nlmam6 nnnlfz nu9agd nv1yby nv5sd3 nygmue o0jq7n o1geth o8idix o8y1tb ohry3w otvda2 oymui3 p32g1m p3f82m p5dz5e p6dv8a pasrdg pb2lzf pea7ti pjzl3z pple7h pqm0qv py88g2 q98dh9 qsdx2x qt9g40 qzpvn0 r3ey4 r4viw1 r6gj4q r6n8pq rce9df rfa13x rkpuqk rmfcq0 rtoc27 rza6ut s39puw s3bfop s63xln se0en2 sf003n sgg3tl sityan spkl01 spyvk6 t1c4wm t255ve t2a6mr t534ad t7x8cj tazx26 thebmq tvkz5s tz2tju u04ybe u2xqyv u55jka u6vz7i u75ewa ubjjs9 ubwy6r ufg4tw ufublr upx2nv urgav9 ux893k uz0gqd v5e75a v8ll6s vc4zwx vdcd77 vg4gq4 vjugg6 vm2qfm vo6qof vrmr08 vu1my4 vvr1qy w2bj9o w63wi4 w8ol0h w8zhly w9knc8 whttno wj5fdp wmz37x wyttec x81cl3 x99hoy xbqsei xcvw2g xf315t xgdtux xjkqma xn7bv0 xshjhg xwpap5 xwzebi y1qlqj y2ebfz y2frz y8126a ygdw86 yh273f ykkai2 yldjnf yotz2c yq6rur yxwmew z68ynq zg3uq3 zlrsgu zxdvu8 zyomd9';
+</script>
+<script>/* Java editor on half of the screen: write, compile and run code beside the notes.
+   The site has no server, so the code is sent to Compiler Explorer (godbolt.org), and to
+   Wandbox (wandbox.org) when that cannot be reached. Nothing is sent until Run is pressed. */
+(function () {
+  'use strict';
+  // ------------------------------------------------------------ from notes code to a full program
+  // the same text with comments, strings and characters blanked out, so that braces can be counted
+  function mask(s) {
+    return s.replace(/\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*|"""[\s\S]*?(?:"""|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?/g, function (m) {
+      return m.replace(/[^\n]/g, m[0] === '/' ? ' ' : '_');
+    });
+  }
+  var COMMON = ['java.util.*', 'java.util.function.*', 'java.util.stream.*', 'java.util.concurrent.*', 'java.util.concurrent.atomic.*',
+    'java.util.concurrent.locks.*', 'java.time.*', 'java.math.*', 'java.io.*', 'java.net.*', 'java.nio.file.*'].map(function (p) { return 'import ' + p + ';'; }).join(' ');
+  var MOD = '(?:(?:public|private|protected|static|final|abstract|sealed|non-sealed|strictfp|synchronized|default)\\s+|@(?!interface)[\\w.]+(?:\\s*\\([^)]*\\))?\\s*)*';
+  var TYPE = new RegExp('^' + MOD + '(?:class|interface|enum|record|@interface)\\s+\\w+');
+  var METHOD = new RegExp('^' + MOD + '(?:<[^{};()]*>\\s*)?([\\w.]+)(?:\\s*<[^{};()]*>)?(?:\\s*\\[\\s*\\])*\\s+(\\w+)\\s*\\(([^{};]*)\\)\\s*(?:throws\\s+[\\w.,\\s]+)?\\{');
+  var NOT_TYPE = /^(?:new|return|else|throw|case|do|try|assert|yield)$/;
+  var UTF8 = ' try { System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, "UTF-8")); } catch (Exception e__) { }';
+
+  function blank(s) { return s.replace(/[^\n]/g, ' '); }
+  // Gives {source, line(n), empty}. Code without a class or a main method gets them, the way JShell allows.
+  // line(n) turns a line of the program that was sent into the line the person sees (0 for added lines).
+  function prepare(code) {
+    code = code.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ');
+    var m = mask(code), n = m.length, i = 0, parts = [];
+    while (i < n) {                                   // cut the code into its top level pieces
+      if (/\s/.test(m[i])) { i++; continue; }
+      var rest = m.slice(i), kind = 'code', hit, end = i, depth = 0, name = '';
+      if (/^package\s/.test(rest)) kind = 'package';
+      else if (/^import\s/.test(rest)) kind = 'import';
+      else if (TYPE.test(rest)) { kind = 'type'; name = /(?:class|interface|enum|record)\s+(\w+)/.exec(rest)[1]; }
+      else if ((hit = METHOD.exec(rest)) && !NOT_TYPE.test(hit[1])) { kind = 'method'; name = hit[2]; }
+      for (; end < n; end++) {
+        var c = m[end];
+        if (c === '{' || c === '(') depth++;
+        else if (c === '}' || c === ')') { depth--; if (c === '}' && depth <= 0 && kind !== 'code') break; if (c === '}' && depth <= 0 && !/^\s*[;,.)]/.test(m.slice(end + 1))) break; }
+        else if (c === ';' && depth <= 0) break;
+      }
+      parts.push({ kind: kind, name: name, args: hit ? hit[3].trim() : '', from: i, to: Math.min(n, end + 1) });
+      i = end + 1;
+    }
+    var of = function (k) { return parts.filter(function (p) { return p.kind === k; }); };
+    var fix = function (p) {                          // public types would need a file of the same name
+      var t = code.slice(p.from, p.to), mt = m.slice(p.from, p.to);
+      if (p.kind === 'package') return blank(t);
+      if (p.kind === 'type') { var at = mt.search(/\bpublic\s/), kw = mt.search(/\b(?:class|interface|enum|record)\s/); if (at >= 0 && at < kw) t = t.slice(0, at) + '      ' + t.slice(at + 6); }
+      return t;
+    };
+    var hasMain = of('type').some(function (p) { return /\bvoid\s+main\s*\(/.test(m.slice(p.from, p.to)); });
+    var utf = /[^\x00-\x7f]|\\u[0-9a-fA-F]{4}/.test(code) ? UTF8 : '';
+    var out = [], map = [], open = '';
+    function add(text, line) { String(text).split('\n').forEach(function (l, k) { out.push(l); map.push(line ? line + k : 0); }); }
+    function put(p, before) {
+      var t = fix(p), line = code.slice(0, p.from).split('\n').length;
+      add((before || '') + t, line);
+    }
+    add(COMMON);
+    of('import').forEach(function (p) { put(p); });
+    var stmts = of('code'), methods = of('method'), types = of('type');
+    if (hasMain && !stmts.length && !methods.length) {
+      types.forEach(function (p) { put(p); });
+      if (utf) {
+        var src = out.join('\n'), mm = mask(src), at = /\bvoid\s+main\s*\([^)]*\)[^{;]*\{/.exec(mm);
+        if (at) out = (src.slice(0, at.index + at[0].length) + utf + src.slice(at.index + at[0].length)).split('\n');
+      }
+      return done(false);
+    }
+    var cls = types.some(function (p) { return p.name === 'Main'; }) ? 'Program' : 'Main';
+    var own = methods.filter(function (p) { return p.name === 'main'; })[0];
+    add('class ' + cls + ' {');
+    types.forEach(function (p) {
+      var head = m.slice(p.from, p.to), k = head.search(/\b(?:class|interface|enum|record)\s/);
+      put(p, /\bstatic\s/.test(head.slice(0, k)) ? '' : 'static ');
+    });
+    methods.forEach(function (p) {
+      var head = m.slice(p.from, p.to); head = head.slice(0, head.indexOf('('));
+      put(p, /\bstatic\s/.test(head) ? '' : 'static ');
+    });
+    if (!own || !own.args) {
+      add('public static void main(String[] args) throws Throwable {' + utf);
+      stmts.forEach(function (p) { put(p); });
+      if (own) add('main();');
+      add('}');
+    } else if (stmts.length) {                        // values used by the methods and main
+      stmts.forEach(function (p) { put(p, 'static '); });
+    }
+    add('}');
+    return done(!stmts.length && !own);
+    function done(empty) {
+      return { source: out.join('\n') + '\n', empty: empty, line: function (k) { return map[k - 1] || 0; } };
+    }
+  }
+  // what an example leaves out: classes LeetCode provides, the employee list of the stream notes, last braces
+  var HELP = {
+    ListNode: 'class ListNode {\n    int val;\n    ListNode next;\n    ListNode() { }\n    ListNode(int val) { this.val = val; }\n    ListNode(int val, ListNode next) { this.val = val; this.next = next; }\n}',
+    TreeNode: 'class TreeNode {\n    int val;\n    TreeNode left, right;\n    TreeNode() { }\n    TreeNode(int val) { this.val = val; }\n    TreeNode(int val, TreeNode left, TreeNode right) { this.val = val; this.left = left; this.right = right; }\n}',
+    emps: 'record Emp(String name, String dept, String city, int age, double salary) { }\n\nList<Emp> emps = List.of(\n    new Emp("Asha", "IT", "Pune", 30, 900),\n    new Emp("Ravi", "IT", "Delhi", 41, 700),\n    new Emp("Meera", "HR", "Pune", 35, 500),\n    new Emp("Karan", "HR", "Delhi", 28, 650),\n    new Emp("Zoya", "Sales", "Pune", 45, 800));'
+  };
+  function complete(code) {
+    code = code.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').replace(/\s+$/, '');
+    var m = mask(code), depth = 0, low = 0, add = [];
+    for (var i = 0; i < m.length; i++) { if (m[i] === '{') depth++; else if (m[i] === '}') low = Math.min(low, --depth); }
+    if (low === 0) while (depth-- > 0) code += '\n' + new Array(depth + 1).join('    ') + '}';
+    ['ListNode', 'TreeNode'].forEach(function (c) { if (new RegExp('\\b' + c + '\\b').test(m) && !new RegExp('\\b(?:class|record)\\s+' + c + '\\b').test(m)) add.push(HELP[c]); });
+    if (/\bemps\b/.test(m) && !/\bemps\s*(?:=|:|\)|,)/.test(m) && !/\b(?:class|record)\s+Emp\b/.test(m)) add.push(HELP.emps);
+    if (!add.length) return code + '\n';
+    var at = 0, im = /^[ \t]*(?:import|package)\s[^;]*;/gm, hit;
+    while ((hit = im.exec(m))) at = hit.index + hit[0].length;
+    return (at ? code.slice(0, at) + '\n\n' : '') + add.join('\n\n') + '\n\n' + code.slice(at).replace(/^\s*\n/, '') + '\n';
+  }
+  // a short, stable name for a piece of code: the list of examples that compile uses it
+  function key(s) {
+    var h = 5381; s = s.replace(/\s+/g, '');
+    for (var i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0;
+    return h.toString(36);
+  }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { prepare: prepare, complete: complete, key: key }; return; }
+
+  // ------------------------------------------------------------ running it
+  var VERSIONS = [['25', 'java2502'], ['21', 'java2102'], ['17', 'java1702'], ['11', 'java1102'], ['8', 'java8u402b06']];
+  function post(url, body, signal) {
+    return fetch(url, { method: 'POST', signal: signal, referrerPolicy: 'no-referrer', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+  }
+  function text(a) { return (a || []).map(function (l) { return l.text; }).join('\n').replace(/\u001b\[[0-9;]*[mK]/g, ''); }
+  // gives {built, compile, out, err, late, cut, ms, on}
+  function execute(version, source, input, signal) {
+    var id = VERSIONS.filter(function (v) { return v[0] === version; })[0][1];
+    return post('https://godbolt.org/api/compiler/' + id + '/compile', {
+      source: source, lang: 'java', allowStoreCodeDebug: false,
+      options: { userArguments: '', executeParameters: { args: [], stdin: input }, compilerOptions: { executorRequest: true }, filters: { execute: true }, tools: [], libraries: [] }
+    }, signal).then(function (r) {
+      if (!r.buildResult) throw new Error('no result');
+      var built = r.buildResult.code === 0;
+      return { built: built, compile: text(r.buildResult.stderr) || text(r.buildResult.stdout), out: built ? text(r.stdout) : '', err: built ? text(r.stderr) : '', late: r.timedOut, cut: r.truncated, ms: r.execTime, code: r.code, on: version };
+    }).catch(function (e) {
+      if (signal.aborted || +version < 17) throw e;
+      return post('https://wandbox.org/api/compile.json', { compiler: 'openjdk-jdk-21+35', code: source, stdin: input, save: false }, signal).then(function (r) {
+        var built = !r.compiler_error || !/\berror:/.test(r.compiler_error);
+        return { built: built, compile: r.compiler_error || '', out: r.program_output || '', err: r.program_error || '', late: !!r.signal, cut: false, ms: 0, code: +r.status, on: '21' };
+      });
+    });
+  }
+
+  // ------------------------------------------------------------ what is remembered
+  var KEY = 'notes-java', SAMPLES = [
+    ['Hello, Java', 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello, Java");\n    }\n}\n'],
+    ['Read input', 'public class Main {\n    public static void main(String[] args) {\n        // Type the values in the Input tab first, for example: 5 7\n        Scanner in = new Scanner(System.in);\n        int a = in.nextInt();\n        int b = in.nextInt();\n        System.out.println("Sum = " + (a + b));\n    }\n}\n', '5 7'],
+    ['Streams: groupingBy', 'record Emp(String name, String dept, double salary) { }\n\nList<Emp> emps = List.of(\n    new Emp("Asha", "IT", 90000),\n    new Emp("Ravi", "HR", 50000),\n    new Emp("Meena", "IT", 70000));\n\nMap<String, Double> average = emps.stream()\n    .collect(Collectors.groupingBy(Emp::dept, TreeMap::new, Collectors.averagingDouble(Emp::salary)));\n\nSystem.out.println(average);\nSystem.out.println(emps.stream().mapToDouble(Emp::salary).sum());\n'],
+    ['Virtual threads (Java 21)', 'try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {\n    for (int i = 1; i <= 3; i++) {\n        int id = i;\n        pool.submit(() -> {\n            Thread.sleep(100);\n            System.out.println("Task " + id + " on a virtual thread: " + Thread.currentThread().isVirtual());\n            return id;\n        });\n    }\n}\nSystem.out.println("All tasks are done");\n']
+  ];
+  var st = { open: false, version: '21', w: 50, slot: 'mine', mine: SAMPLES[0][1], mineIn: '', ex: '', exIn: '', exName: '', exFrom: '' };
+  try { var old = JSON.parse(localStorage.getItem(KEY) || '{}'); Object.keys(st).forEach(function (k) { if (typeof old[k] === typeof st[k]) st[k] = old[k]; }); } catch (e) { }
+  st.open = false;
+  if (!st.ex) st.slot = 'mine';
+  if (!VERSIONS.some(function (v) { return v[0] === st.version; })) st.version = '21';
+  var timer = 0;
+  function save() { clearTimeout(timer); timer = 0; try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { } }
+  function later() { clearTimeout(timer); timer = setTimeout(save, 400); }
+  window.addEventListener('pagehide', function () { if (timer) save(); });
+
+  // ------------------------------------------------------------ the panel
+  var root = document.createElement('section');
+  root.className = 'jr'; root.hidden = true; root.setAttribute('aria-label', 'Java editor');
+  root.innerHTML =
+    '<i class="jr-grip" role="separator" aria-orientation="vertical" aria-label="Width of the Java editor" tabindex="0" title="Drag to change the width. Double-click for half."></i>' +
+    '<div class="jr-head"><b>Java</b>' +
+    '<select class="jr-pick" aria-label="Which code to show"></select>' +
+    '<select class="jr-ver" aria-label="Java version">' + VERSIONS.map(function (v) { return '<option value="' + v[0] + '">Java ' + v[0] + '</option>'; }).join('') + '</select>' +
+    '<button type="button" class="jr-run" title="Compile and run (Ctrl+Enter)">▶ Run</button>' +
+    '<button type="button" class="vid-b" data-j="close" aria-label="Close the Java editor" title="Close">✕</button></div>' +
+    '<div class="jr-ed"><pre class="jr-nums" aria-hidden="true"></pre><div class="jr-code"><pre class="hl" aria-hidden="true"></pre>' +
+    '<textarea aria-label="Java code. Press Escape, then Tab, to leave the editor." spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div></div>' +
+    '<div class="jr-low"><div class="vid-tabs" role="tablist" aria-label="Output and input">' +
+    '<button type="button" role="tab" data-t="out" aria-selected="true">Output</button><button type="button" role="tab" data-t="in" aria-selected="false">Input</button>' +
+    '<span class="jr-state" role="status"></span></div>' +
+    '<div class="jr-out" tabindex="0" aria-label="Output"></div>' +
+    '<textarea class="jr-in" aria-label="Input for the program" spellcheck="false" placeholder="Type here what the program reads from System.in, one value or line at a time, then press Run." hidden></textarea></div>' +
+    '<div class="jr-foot">Runs on <a href="https://godbolt.org" target="_blank" rel="noopener noreferrer">Compiler Explorer</a>, a public service. Do not paste passwords or company code.</div>';
+  document.body.appendChild(root);
+  var el = function (s) { return root.querySelector(s); };
+  var area = el('.jr-code textarea'), paint = el('.jr-code pre'), nums = el('.jr-nums'), out = el('.jr-out'), input = el('.jr-in');
+  var pick = el('.jr-pick'), ver = el('.jr-ver'), runBtn = el('.jr-run'), state = el('.jr-state'), grip = el('.jr-grip'), topBtn = document.getElementById('javaBtn');
+
+  function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  var TOKENS = /(\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*)|("""[\s\S]*?(?:"""|$)|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?)|(@\w+)|\b(\d[\w.]*)|\b(abstract|assert|break|case|catch|class|continue|default|do|else|enum|extends|final|finally|for|if|implements|import|instanceof|interface|native|new|package|permits|private|protected|public|record|return|sealed|static|super|switch|synchronized|this|throw|throws|transient|try|var|volatile|while|yield|true|false|null)\b|\b(boolean|byte|char|double|float|int|long|short|void)\b|\b([A-Z]\w*)/g;
+  function colour(s) {
+    var at = 0, html = '';
+    s.replace(TOKENS, function (m, c, str, ann, num, kw, prim, type, pos) {
+      html += esc(s.slice(at, pos)) + '<span class="' + (c ? 'c' : str ? 's' : ann ? 'nd' : num ? 'mi' : kw ? 'k' : prim ? 'kt' : 'nc') + '">' + esc(m) + '</span>';
+      at = pos + m.length; return m;
+    });
+    return html + esc(s.slice(at));
+  }
+  var bad = {};
+  function draw() {
+    var s = area.value, n = s.split('\n').length, h = '';
+    paint.innerHTML = colour(s) + '\n ';
+    for (var i = 1; i <= n; i++) h += (bad[i] ? '<b>' + i + '</b>' : i) + '\n';
+    nums.innerHTML = h;
+  }
+  function options() {
+    pick.innerHTML = '<option value="mine">My code</option>' + (st.ex ? '<option value="ex"></option>' : '') +
+      '<optgroup label="Samples">' + SAMPLES.map(function (s, i) { return '<option value="' + i + '">' + esc(s[0]) + '</option>'; }).join('') + '</optgroup>' +
+      (st.slot === 'ex' ? '<optgroup label="This example"><option value="reset">Undo my changes</option></optgroup>' : '');
+    if (st.ex) pick.querySelector('[value="ex"]').textContent = st.exName;
+    pick.value = st.slot; pick.title = st.slot === 'ex' ? st.exName : 'My code';
+  }
+  function show(slot) {
+    stop(); st.slot = slot; bad = {};
+    area.value = slot === 'ex' ? st.ex : st.mine; input.value = slot === 'ex' ? st.exIn : st.mineIn;
+    options(); draw(); el('.jr-ed').scrollTop = el('.jr-ed').scrollLeft = 0;
+    state.textContent = ''; say('<p class="jr-hint">Press Run, or Ctrl+Enter. A class and a main method are optional: a few lines of code are enough.</p>');
+    tab('out'); save();
+  }
+  function example(name, code, inp) { st.ex = st.exFrom = complete(code); st.exIn = inp || ''; st.exName = name; show('ex'); }
+  function tab(t) {
+    root.querySelectorAll('[data-t]').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.t === t); });
+    out.hidden = t !== 'out'; input.hidden = t !== 'in';
+  }
+  function say(html) { out.innerHTML = html; out.scrollTop = 0; }
+
+  // ------------------------------------------------------------ Run
+  var job = null, tick = 0;
+  function stop() { if (job) { job.abort(); job = null; } clearInterval(tick); runBtn.textContent = '▶ Run'; runBtn.classList.remove('busy'); }
+  function lineLinks(s) { return esc(s).replace(/\bline (\d+)/g, '<button type="button" class="jr-line" data-line="$1">line $1</button>'); }
+  function compileText(s, prog) {
+    return s.split('\n').map(function (l) {
+      return l.replace(/^(?:<source>|[\w./-]*\.java):(\d+):\s*/, function (m, k) { var n = prog.line(+k); if (n && /error:/.test(l)) bad[n] = true; return n ? 'line ' + n + ': ' : ''; });
+    }).join('\n').replace(/^Note: .*\n?/gm, '').trim();
+  }
+  function run() {
+    if (job) { stop(); state.textContent = 'Stopped'; return; }
+    var code = area.value, prog, mine, t0 = Date.now();
+    tab('out'); bad = {}; draw();
+    if (!code.trim()) { say('<p class="jr-hint">Write some code first.</p>'); return; }
+    if (navigator.onLine === false) { state.textContent = ''; say('<p class="jr-hint">Running code needs an internet connection. Your code is saved here.</p>'); return; }
+    prog = prepare(code); mine = job = new AbortController();
+    runBtn.textContent = '■ Stop'; runBtn.classList.add('busy');
+    say(''); state.textContent = 'Running…';
+    tick = setInterval(function () { var s = Math.round((Date.now() - t0) / 1000); state.textContent = 'Running… ' + s + ' s'; if (s > 45) mine.abort(); }, 1000);
+    execute(st.version, prog.source, input.value, mine.signal).then(function (r) {
+      if (job !== mine) return;
+      stop();
+      if (!r.built) {
+        state.textContent = 'Did not compile';
+        say('<pre class="jr-bad">' + lineLinks(compileText(r.compile, prog)) + '</pre>'); draw(); return;
+      }
+      var err = r.err.replace(/\n?Killed - execution timed out[^\n]*|\n?Program terminated with signal[^\n]*/g, '').replace(/\((?:example|prog|Main)\.java:(\d+)\)/g, function (m, k) { var n = prog.line(+k); return n ? '(line ' + n + ')' : '(added code)'; }).trim();
+      var html = r.out ? '<pre>' + esc(r.out) + '</pre>' : '';
+      if (err) html += '<pre class="jr-bad">' + lineLinks(err) + '</pre>';
+      if (r.cut) html += '<p class="jr-hint">The output was too long, so the rest is not shown.</p>';
+      if (r.late) html += '<p class="jr-hint">Stopped, because the program was still running after 20 seconds. Look for a loop that never ends.</p>';
+      if (/NoSuchElementException/.test(err) && /System\.in/.test(code)) html += '<p class="jr-hint">The program wanted more input than it got. Type it in the Input tab and run again.</p>';
+      if (!html) html = '<p class="jr-hint">' + (prog.empty ? 'It compiled, but nothing calls this code yet. Add a line below it, such as <code>System.out.println(…);</code>, to see a result.' : 'It ran and printed nothing.') + '</p>';
+      state.textContent = (r.late ? 'Stopped' : r.code && err ? 'Ended with an error' : 'Done') + (r.ms ? ' in ' + (r.ms < 1000 ? r.ms + ' ms' : (r.ms / 1000).toFixed(1) + ' s') : '') + (r.on !== st.version ? ', on Java ' + r.on : '');
+      say(html);
+    }).catch(function () {
+      if (job !== mine) return;
+      stop(); state.textContent = 'Not run';
+      say('<p class="jr-hint">The Java service could not be reached. Check your connection and try again in a minute. Your code is saved here.</p>');
+    });
+  }
+
+  // ------------------------------------------------------------ typing
+  function type(s) { if (!document.execCommand('insertText', false, s)) { area.setRangeText(s, area.selectionStart, area.selectionEnd, 'end'); area.dispatchEvent(new Event('input')); } }
+  var leave = false;
+  function lines(change) {                            // applies to each selected line, and Ctrl+Z still works
+    var v = area.value, a = v.lastIndexOf('\n', area.selectionStart - 1) + 1, b = area.selectionEnd;
+    if (b > a && v[b - 1] === '\n') b--;
+    var e = v.indexOf('\n', b); if (e < 0) e = v.length;
+    var before = v.slice(a, e), after = change(before.split('\n')).join('\n');
+    if (before === after) return;
+    area.setSelectionRange(a, e); type(after); area.setSelectionRange(a, a + after.length);
+  }
+  area.addEventListener('keydown', function (e) {
+    var v = area.value, a = area.selectionStart, b = area.selectionEnd, c = e.ctrlKey || e.metaKey;
+    if (e.isComposing) return;
+    if (e.key === 'Escape') { leave = true; return; }
+    if (e.key === 'Tab' && !leave && !c && !e.altKey) {
+      e.preventDefault();
+      if (e.shiftKey) lines(function (l) { return l.map(function (x) { return x.replace(/^( {1,4}|\t)/, ''); }); });
+      else if (v.slice(a, b).indexOf('\n') >= 0) lines(function (l) { return l.map(function (x) { return x ? '    ' + x : x; }); });
+      else type('    ');
+    } else if (e.key === 'Enter' && !c && !e.shiftKey) {
+      var line = v.slice(v.lastIndexOf('\n', a - 1) + 1, a), pad = /^\s*/.exec(line)[0], open = /[{(]\s*$/.test(line);
+      e.preventDefault(); type('\n' + pad + (open ? '    ' : ''));
+      if (open && /^[ \t]*[})]/.test(v.slice(b))) { var at = area.selectionStart; type('\n' + pad); area.setSelectionRange(at, at); }
+    } else if (e.key === '}' && a === b) {
+      var s = v.lastIndexOf('\n', a - 1) + 1;
+      if (/^\s{4,}$/.test(v.slice(s, a))) { e.preventDefault(); area.setSelectionRange(a - 4, a); type('}'); }
+    } else if (c && e.key === '/') {
+      e.preventDefault();
+      lines(function (l) { var on = l.every(function (x) { return !x.trim() || /^\s*\/\//.test(x); }); return l.map(function (x) { return !x.trim() ? x : on ? x.replace(/^(\s*)\/\/ ?/, '$1') : x.replace(/^(\s*)/, '$1// '); }); });
+    }
+    if (e.key !== 'Shift') leave = false;
+  });
+  area.addEventListener('blur', function () { leave = false; });
+  area.addEventListener('input', function () { bad = {}; if (st.slot === 'ex') st.ex = area.value; else st.mine = area.value; draw(); later(); });
+  input.addEventListener('input', function () { if (st.slot === 'ex') st.exIn = input.value; else st.mineIn = input.value; later(); });
+  root.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!job) run(); } });
+  runBtn.addEventListener('click', run);
+  ver.addEventListener('change', function () { st.version = ver.value; save(); });
+  pick.addEventListener('change', function () {
+    var v = pick.value;
+    if (v === 'mine' || v === 'ex') show(v);
+    else if (v === 'reset') { st.ex = st.exFrom; show('ex'); }
+    else example(SAMPLES[v][0], SAMPLES[v][1], SAMPLES[v][2]);
+  });
+  root.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.j === 'close') toggle(false);
+    else if (b.dataset.t) { tab(b.dataset.t); if (b.dataset.t === 'in') input.focus(); }
+    else if (b.dataset.line) {
+      var l = area.value.split('\n'), k = Math.min(+b.dataset.line, l.length), at = l.slice(0, k - 1).join('\n').length + (k > 1 ? 1 : 0);
+      area.focus({ preventScroll: true }); area.setSelectionRange(at, at + l[k - 1].length);
+      var ed = el('.jr-ed'), h = parseFloat(getComputedStyle(area).lineHeight); ed.scrollLeft = 0; ed.scrollTop = Math.max(0, (k - 1) * h - ed.clientHeight / 2);
+    }
+  });
+
+  // ------------------------------------------------------------ open, close, width
+  function layout() {
+    var w = Math.min(75, Math.max(30, st.w));
+    document.documentElement.style.setProperty('--java-w', w + 'vw');
+    grip.setAttribute('aria-valuenow', Math.round(w)); grip.setAttribute('aria-valuemin', 30); grip.setAttribute('aria-valuemax', 75);
+    root.hidden = !st.open; document.body.classList.toggle('java-open', st.open);
+    if (topBtn) topBtn.setAttribute('aria-pressed', st.open);
+    window.dispatchEvent(new Event('resize'));        // the video panel makes room
+  }
+  var from = null;
+  function toggle(on) {
+    on = on === undefined ? !st.open : on;
+    if (on === st.open) return;
+    if (on) from = document.activeElement; else stop();
+    st.open = on; layout();
+    if (on) { if (window.innerWidth > 900) area.focus({ preventScroll: true }); }
+    else if (from && document.contains(from)) from.focus({ preventScroll: true });
+  }
+  grip.addEventListener('pointerdown', function (e) {
+    if (e.button) return;
+    e.preventDefault(); grip.setPointerCapture(e.pointerId); document.body.classList.add('java-drag');
+    function mv(ev) { st.w = Math.min(75, Math.max(30, 100 - 100 * ev.clientX / window.innerWidth)); if (Math.abs(st.w - 50) < 1.5) st.w = 50; layout(); }
+    function end() { grip.removeEventListener('pointermove', mv); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end); document.body.classList.remove('java-drag'); save(); }
+    grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+  });
+  grip.addEventListener('dblclick', function () { st.w = 50; layout(); save(); });
+  grip.addEventListener('keydown', function (e) { var d = { ArrowLeft: 5, ArrowRight: -5 }[e.key]; if (d) { e.preventDefault(); st.w = Math.min(75, Math.max(30, st.w + d)); layout(); save(); } });
+  if (topBtn) topBtn.addEventListener('click', function () { toggle(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.key.toLowerCase() !== 'j' || /input|textarea|select/i.test(document.activeElement.tagName)) return;
+    e.preventDefault(); toggle();
+  });
+
+  // ------------------------------------------------------------ "Try it" on the examples that compile
+  var ok = {}, page = document.getElementById('main');
+  (window.NOTES_JAVA_OK || '').split(' ').forEach(function (k) { ok[k] = true; });
+  function mark() {
+    page.querySelectorAll('.code-bar:not([data-java])').forEach(function (bar) {
+      bar.dataset.java = '1';
+      var code = bar.parentNode.querySelector('code');
+      if (!code || bar.firstElementChild.textContent !== 'java' || !ok[key(code.textContent)]) return;
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'copy jr-try'; b.textContent = '▶ Try it'; b.title = 'Open in the Java editor';
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var card = bar.closest('.qcard'), h = card && card.querySelector('h3');
+        toggle(true); example(h ? h.textContent : 'Example from the notes', code.textContent);
+      });
+      bar.insertBefore(b, bar.querySelector('.copy'));
+    });
+  }
+  if (page) { new MutationObserver(mark).observe(page, { childList: true, subtree: true }); mark(); }
+
+  ver.value = st.version; show(st.slot); layout();
+  window.NotesJava = { open: function () { toggle(true); }, close: function () { toggle(false); }, load: function (name, code, inp) { toggle(true); example(name, code, inp); } };
 })();
 </script>
 <script>(function () {
