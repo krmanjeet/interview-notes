@@ -554,7 +554,25 @@ a.btn:hover { text-decoration: none; }
 .jr-in { flex: 1; min-height: 0; resize: none; border: 0; outline-offset: -2px; padding: 10px 14px; background: var(--panel); color: var(--text); font: 13.5px/1.55 var(--mono); }
 .jr-foot { flex: none; padding: 5px 14px 7px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-2); }
 .jr-try { margin-left: auto; margin-right: 6px; }
+/* floating: over the page, dragged up and down by its title bar */
+.jr-edge, .jr-move { display: none; }
+.jr.float { z-index: 27; left: 12px; right: 12px; bottom: auto; width: auto; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1.5fr) minmax(0, 1fr); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 40px rgba(10, 16, 40, .35); }
+.jr.float[hidden] { display: none; }
+.jr.float > .jr-head, .jr.float > .jr-foot { grid-column: 1 / -1; }
+.jr.float > .jr-ed, .jr.float > .jr-low { min-height: 0; }
+.jr.float > .jr-low { border-top: 0; border-left: 1px solid var(--line); }
+.float .jr-grip { display: none; }
+.float .jr-head { padding: 9px 6px 7px 12px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.java-drag .float .jr-head { cursor: grabbing; }
+.float .jr-move { display: block; padding: 4px 6px; border-radius: 6px; color: var(--muted); }
+.float .jr-edge { display: block; position: absolute; left: 14px; right: 14px; height: 16px; cursor: ns-resize; touch-action: none; z-index: 2; }
+.jr-top { top: -8px; } .jr-bottom { bottom: -8px; }
+.jr-top::after { content: ''; position: absolute; left: 50%; top: 10px; width: 44px; height: 4px; margin-left: -22px; border-radius: 4px; background: var(--line); }
+.jr-edge:hover::after, .jr-edge:focus-visible::after { background: var(--accent); }
+.jr-edge:focus-visible, .jr-bottom:hover { outline: none; background: linear-gradient(transparent 7px, var(--accent) 7px, var(--accent) 9px, transparent 9px); }
+.java-float .layout { padding-bottom: var(--java-h, 50vh); }
 @media (min-width: 901px) {
+  .video-docked .jr.float { right: calc(50vw + 12px); }
   .java-open main, .java-open .site-foot { margin-left: 0; margin-right: var(--java-w, 50vw); }
   .java-open .sidebar { transform: translateX(-100%); }
   .java-open main:not(:has(.lp)) { padding: 24px; }
@@ -563,9 +581,12 @@ a.btn:hover { text-decoration: none; }
   .java-open .bd-fab { right: calc(var(--java-w, 50vw) + 18px); }
 }
 @media (max-width: 900px) {
-  .jr { left: 0; width: auto; border-left: 0; }
+  .jr.float { left: 4px; right: 4px; grid-template: auto minmax(0, 1.3fr) minmax(0, 1fr) auto / minmax(0, 1fr); }
+  .jr.float > .jr-low { border-left: 0; border-top: 1px solid var(--line); }
+  .float .jr-foot { padding: 3px 10px 5px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .jr:not(.float) { left: 0; width: auto; border-left: 0; }
   .jr-grip { display: none; }
-  .jr-head { padding-left: 10px; } .jr-head b { display: none; }
+  .jr:not(.float) .jr-head { padding-left: 10px; } .jr-head b { display: none; } .jr-mode { display: none; } .float .jr-head { gap: 5px; padding-left: 4px; }
   .jr-ed pre, .jr-ed textarea, .jr-in, .jr-head select { font-size: 16px; }
 }
 @media print { .jr, .jr-try { display: none !important; } .java-open main, .java-open .site-foot { margin-right: 0; } }
@@ -676,7 +697,7 @@ span.linenos.special { color: #e6edf3; background-color: #6e7681; padding-left: 
     <input id="search" type="search" placeholder="Search questions and answers…  ( / )" autocomplete="off" spellcheck="false">
     <button id="searchClear" class="search-clear" aria-label="Clear search" hidden>✕</button>
   </div>
-  <button class="top-link java-btn" id="javaBtn" type="button" title="Write and run Java beside the notes ( J )">☕ <span>Java</span></button>
+  <button class="top-link java-btn" id="javaBtn" type="button" title="Write and run Java ( J )">☕ <span>Java</span></button>
   <a class="top-link" href="#/quiz" title="Random question">🎲 <span>Quiz me</span></a>
   <button class="icon-btn" id="themeBtn" aria-label="Toggle dark mode" title="Toggle dark mode">◐</button>
 </header>
@@ -708,7 +729,7 @@ span.linenos.special { color: #e6edf3; background-color: #6e7681; padding-left: 
       <div><h2>Disclaimer</h2>
         <p>These are personal study notes and may contain mistakes, so check important facts in the official documentation. This site is not connected with, or endorsed by, the people and companies named here. All names and trademarks belong to their owners.</p></div>
       <div><h2>Interview Notes</h2>
-        <p>Version 1.6, December 2026</p>
+        <p>Version 1.7, December 2026</p>
         <p>Your progress and boards are saved only in this browser. <a href="#/prep">Save a backup</a> to keep a copy.</p></div>
     </div>
   </footer>
@@ -2563,10 +2584,11 @@ window.NOTES_LOAD("web-legacy",{"22bbd2a12f":"<ul><li>Apache Struts is an open-s
   };
 })();
 </script>
-<script>/* made by build/java_ok.js: Java examples that compile */
-window.NOTES_JAVA_OK='101wxyk 10eztm1 10s1q6g 10z2apo 10zxy71 119pezl 11gpx9p 11v4gbr 11x80x8 122cdvp 126c4on 12fiio4 12hk68m 12ijobb 12km3xb 12nhwuu 12ohgd6 12pmxrv 12zy1hp 130jbjz 131ds4r 132ecyt 13i69yp 13lo3i3 1404gf4 147c9st 147rjg7 148fqog 149s52s 14npamd 14uym7l 14zzrmb 151hzz8 152xvba 15l7yij 15u0iul 15w5gzh 1695v87 16bqi4x 16i4zfc 16yrwof 1729lli 174c6sm 1752qa9 179dndu 17r3x2h 17tsn60 17zecxf 181at67 1829m7x 185obdt 187m2sa 1885zq9 188dyet 18d4al9 18e7h7h 18ieuuz 18uaso6 18ybrra 18ytyeh 192c19k 193ft4g 193pacs 198l12q 19eg4ev 19gqb8u 19n2ows 19zd98t 1a1na0d 1a4qm05 1aefmvi 1aj9im5 1ak23vk 1akgbqh 1al3ed4 1asms6f 1au2h42 1awr5ad 1b0844g 1b0zg8a 1b43cu6 1b6di7h 1b7hu1z 1bf8hbl 1bfvy0s 1blqbyt 1bnkgg4 1br870b 1btdkxc 1btysq8 1bxf81z 1c0nmvk 1c6l058 1ccabjn 1cclji1 1d1e9z7 1d2pxlj 1dj9bx7 1dsv7rn 1dud64x 1dx49n6 1dyfmjj 1e24rqg 1ed4tcr 1eggvaj 1eqsizz 1evc6fj 1evr96y 1eytux 1f1w5x9 1f26wjg 1f6zvvw 1fbqekk 1fbx8nz 1feduhh 1fiti78 1fk1ts4 1fna3d6 1fpbpkm 1fstn96 1ft2q5l 1fzh3lq 1g4f4hi 1g7fu0a 1g99n88 1ga1ydn 1gb3n5x 1gdme5o 1gluso8 1gnojvs 1gxawcd 1gyr8e3 1gyv6pf 1h40umt 1h51phn 1h6o9ye 1hdr5rz 1hfyhtg 1hkbdyi 1hkygmz 1hmwqwi 1hyv30t 1iaenlt 1igojl1 1ihecyj 1ijx1mh 1ipb11a 1isj90b 1ixsphb 1j5p2w8 1jmbi5c 1jq4pfc 1jqufru 1jt71ga 1k0vu69 1k44zo0 1k8zt84 1kc4ot0 1ke4ymb 1kl95nu 1knuvep 1l2lrqm 1l6k053 1legt2y 1lipkun 1lj0dwf 1lqb7fb 1lqxz1r 1ltq4mz 1ma742l 1mk9jsc 1n49x32 1n50xpk 1n589vx 1ncf7i 1nf1f7x 1nmv8wt 1nw86u5 1nxs7u3 1o8zp38 1oayno6 1od6vwi 1odl3o0 1onwivt 1oqo1ck 1or03dk 1osz30h 1p8qsm3 1p9exde 1peknmc 1pr37td 1pt7qpl 1pulrqs 1pwkzzo 1pxh4po 1q0yh5j 1q2k9tr 1q5egvv 1q6e1cn 1q7uehh 1q8s9mj 1qho4vh 1qnwtro 1qofzse 1qowxl4 1qwklpz 1qz12do 1r0s8q4 1r4ho22 1r5or75 1respsj 1rijp7l 1rooejj 1rpy4mi 1rwxitb 1s1dj3m 1s3n90y 1sbym9 1seeulc 1si6tsq 1spzkmw 1sw8fjx 1swrpia 1tjg1od 1twqqx7 1txtr0n 1tz4h8s 1u13m3v 1u1qfki 1u2subl 1uaygfq 1ucd4bf 1ufhar5 1uq71mu 1uuroyo 1uw1kzi 1vde199 1vfm7cx 1vhv6yl 1vigdux 1vp5s6i 1vqi83 1vy7nku 1w1x22y 1w5nby 1weesr 1whs5a6 1wi2au1 1wqst8g 1wxzlj8 1wzs5xo 1x1cbkb 1x22dkw 1x6c7gr 1x7dlsi 1x8jsao 1xctfmb 1xk4aym 1xs8e3w 1xwc1qt 1xywhl8 1y1ii4d 1y215mw 1ybrx92 1ydvyin 1yhvuu3 1yqpbfp 1ytqwks 1yyf6xq 24kjzv 2620b8 2eo3e2 2zg6qb 3366mk 38o63f 3kds9o 3pvy9z 3q68px 44pcbn 4bfh8f 4dyz3j 4g18h0 4hxdqi 4krh0a 4lb93i 4tbyv7 4zdn9j 500hbx 539m8t 57dabf 5buwfj 5e7kcy 5gnwqh 5jcswb 5khicn 5lmx5m 5voql1 5yqvgy 5ztwzv 64pf4e 651qm8 6jjjho 6mdhpx 6virh9 6vnlpm 6z20wh 78ba5h 7cr066 7enbzf 7gcwo1 7myzkc 7oozg9 7ubzkk 7xmtlj 83n5ps 85k8dc 8cwrpi 8hjxf6 8lehrm 8lqwkx 8n0czy 8qrrju 8ravnk 8t1ns0 8tc8eh 8wxs7b 8xx00h 94tyjy 9kig9g 9q2e0y a1bgr2 a24ldh a79562 a8dmw a9sudj ahr6mo b1273u b3sjon b6aio7 bbbrfn bdmg89 bfj10y bh302z bjmf4s bpe93s bss1j8 bt4cgp c5v8nv ck2999 ckvghr clvike conj3o d27fi7 d8iykx dcis98 dgfxo8 dgmte8 dsht09 dvfloa e1738u eb0md2 en9lhe eqfs76 es2pvm evuhmf eyy1qb f3fuwn f40h6a f55qqj f6volq f8b74c fgqnc2 fj35ku foaxvp fxdoki gcipa9 gcvhpb gi5uar gljqkm grjjkn gtv3lb gxhv3j gzft7l h6oxjh h83pge h89egp hc524 hd7cc5 hiv8hj hm497e hnovgc hylcen hyzhwi ihxryo ijoa3f ilvcg inbn0h j91hs5 jb1v0q jeyony jfqyx4 jjw3m6 jkp7um jm5bvw jnd90f jprqql jqrcgb k336v2 k3ya7u k9blh9 k9tx35 kipfhm klbera kme2pj krhuex ktjdde kyz13n l0bikd l0sfz3 l9w3k8 ldn7o1 lnpet9 lpnl1t lw5tc3 lx4g49 m0idwh m9hkh0 n00mzk n1u3zn n30tta n8pobz n9hax1 n9hq94 na2s6c nlmam6 nnnlfz nu9agd nv1yby nv5sd3 nygmue o0jq7n o1geth o8idix o8y1tb ohry3w otvda2 oymui3 p32g1m p3f82m p5dz5e p6dv8a pasrdg pb2lzf pea7ti pjzl3z pple7h pqm0qv py88g2 q98dh9 qsdx2x qt9g40 qzpvn0 r3ey4 r4viw1 r6gj4q r6n8pq rce9df rfa13x rkpuqk rmfcq0 rtoc27 rza6ut s39puw s3bfop s63xln se0en2 sf003n sgg3tl sityan spkl01 spyvk6 t1c4wm t255ve t2a6mr t534ad t7x8cj tazx26 thebmq tvkz5s tz2tju u04ybe u2xqyv u55jka u6vz7i u75ewa ubjjs9 ubwy6r ufg4tw ufublr upx2nv urgav9 ux893k uz0gqd v5e75a v8ll6s vc4zwx vdcd77 vg4gq4 vjugg6 vm2qfm vo6qof vrmr08 vu1my4 vvr1qy w2bj9o w63wi4 w8ol0h w8zhly w9knc8 whttno wj5fdp wmz37x wyttec x81cl3 x99hoy xbqsei xcvw2g xf315t xgdtux xjkqma xn7bv0 xshjhg xwpap5 xwzebi y1qlqj y2ebfz y2frz y8126a ygdw86 yh273f ykkai2 yldjnf yotz2c yq6rur yxwmew z68ynq zg3uq3 zlrsgu zxdvu8 zyomd9';
+<script>/* made by build/java_ok.js: Java examples that compile, with the oldest Java for those that need more than 8 */
+window.NOTES_JAVA_OK='101wxyk 10eztm1 10s1q6g 10z2apo:11 10zxy71 119pezl 11gpx9p 11v4gbr 11x80x8 122cdvp:11 126c4on 12fiio4 12hk68m 12ijobb 12km3xb 12nhwuu 12ohgd6 12pmxrv 12zy1hp:17 130jbjz 131ds4r 132ecyt 13i69yp 13lo3i3 1404gf4 147c9st 147rjg7 148fqog:17 149s52s 14npamd 14uym7l 14zzrmb 151hzz8 152xvba 15l7yij 15u0iul:21 15w5gzh 1695v87 16bqi4x 16i4zfc 16yrwof 1729lli 174c6sm 1752qa9:17 179dndu 17r3x2h 17tsn60 17zecxf:11 181at67 1829m7x 185obdt 187m2sa 1885zq9:17 188dyet 18d4al9 18e7h7h:17 18ieuuz 18uaso6:11 18ybrra 18ytyeh 192c19k 193ft4g 193pacs:21 198l12q 19eg4ev 19gqb8u 19n2ows:21 19zd98t 1a1na0d 1a4qm05 1aefmvi:11 1aj9im5:11 1ak23vk 1akgbqh 1al3ed4:17 1asms6f 1au2h42 1awr5ad 1b0844g 1b0zg8a 1b43cu6 1b6di7h 1b7hu1z 1bf8hbl 1bfvy0s:17 1blqbyt 1bnkgg4 1br870b 1btdkxc:11 1btysq8 1bxf81z 1c0nmvk 1c6l058:11 1ccabjn 1cclji1 1d1e9z7 1d2pxlj 1dj9bx7 1dsv7rn 1dud64x 1dx49n6:11 1dyfmjj:21 1e24rqg 1ed4tcr 1eggvaj 1eqsizz 1evc6fj 1evr96y 1eytux 1f1w5x9 1f26wjg 1f6zvvw:17 1fbqekk:17 1fbx8nz 1feduhh 1fiti78 1fk1ts4 1fna3d6:11 1fpbpkm:17 1fstn96 1ft2q5l 1fzh3lq 1g4f4hi 1g7fu0a 1g99n88 1ga1ydn 1gb3n5x:17 1gdme5o 1gluso8 1gnojvs 1gxawcd 1gyr8e3 1gyv6pf:17 1h40umt 1h51phn 1h6o9ye:11 1hdr5rz 1hfyhtg 1hkbdyi:17 1hkygmz 1hmwqwi 1hyv30t 1iaenlt 1igojl1 1ihecyj 1ijx1mh 1ipb11a:11 1isj90b:21 1ixsphb 1j5p2w8 1jmbi5c 1jq4pfc:11 1jqufru 1jt71ga 1k0vu69:21 1k44zo0 1k8zt84 1kc4ot0:11 1ke4ymb 1kl95nu 1knuvep 1l2lrqm 1l6k053 1legt2y:17 1lipkun 1lj0dwf 1lqb7fb 1lqxz1r 1ltq4mz 1ma742l:17 1mk9jsc 1n49x32 1n50xpk 1n589vx 1ncf7i 1nf1f7x 1nmv8wt 1nw86u5 1nxs7u3:11 1o8zp38 1oayno6:11 1od6vwi 1odl3o0 1onwivt 1oqo1ck 1or03dk:11 1osz30h 1p8qsm3 1p9exde 1peknmc:17 1pr37td 1pt7qpl 1pulrqs 1pwkzzo 1pxh4po 1q0yh5j 1q2k9tr 1q5egvv 1q6e1cn 1q7uehh 1q8s9mj 1qho4vh 1qnwtro 1qofzse 1qowxl4:21 1qwklpz 1qz12do 1r0s8q4 1r4ho22 1r5or75 1respsj 1rijp7l 1rooejj:17 1rpy4mi:17 1rwxitb 1s1dj3m 1s3n90y 1sbym9 1seeulc 1si6tsq:17 1spzkmw 1sw8fjx:11 1swrpia 1tjg1od 1twqqx7 1txtr0n 1tz4h8s:17 1u13m3v 1u1qfki 1u2subl 1uaygfq:11 1ucd4bf 1ufhar5 1uq71mu:21 1uuroyo 1uw1kzi 1vde199 1vfm7cx 1vhv6yl 1vigdux 1vp5s6i 1vqi83 1vy7nku 1w1x22y:11 1w5nby:17 1weesr:21 1whs5a6 1wi2au1 1wqst8g 1wxzlj8 1wzs5xo:17 1x1cbkb 1x22dkw 1x6c7gr 1x7dlsi 1x8jsao:11 1xctfmb:21 1xk4aym 1xs8e3w 1xwc1qt:17 1xywhl8 1y1ii4d 1y215mw:17 1ybrx92 1ydvyin 1yhvuu3 1yqpbfp 1ytqwks 1yyf6xq 24kjzv 2620b8 2eo3e2 2zg6qb:21 3366mk 38o63f 3kds9o 3pvy9z 3q68px 44pcbn 4bfh8f 4dyz3j 4g18h0:21 4hxdqi:17 4krh0a 4lb93i 4tbyv7 4zdn9j 500hbx 539m8t 57dabf:11 5buwfj 5e7kcy 5gnwqh 5jcswb 5khicn 5lmx5m 5voql1 5yqvgy 5ztwzv 64pf4e:11 651qm8 6jjjho 6mdhpx 6virh9 6vnlpm:17 6z20wh 78ba5h:17 7cr066 7enbzf 7gcwo1 7myzkc 7oozg9 7ubzkk 7xmtlj 83n5ps:11 85k8dc 8cwrpi 8hjxf6 8lehrm 8lqwkx 8n0czy 8qrrju:11 8ravnk 8t1ns0 8tc8eh:11 8wxs7b 8xx00h 94tyjy:17 9kig9g 9q2e0y:11 a1bgr2 a24ldh a79562 a8dmw:17 a9sudj ahr6mo b1273u b3sjon b6aio7 bbbrfn bdmg89 bfj10y bh302z bjmf4s bpe93s bss1j8 bt4cgp c5v8nv ck2999 ckvghr clvike conj3o d27fi7 d8iykx dcis98 dgfxo8 dgmte8 dsht09 dvfloa e1738u eb0md2 en9lhe:17 eqfs76 es2pvm evuhmf eyy1qb:11 f3fuwn f40h6a f55qqj f6volq f8b74c fgqnc2 fj35ku foaxvp fxdoki gcipa9 gcvhpb gi5uar:21 gljqkm grjjkn:11 gtv3lb gxhv3j gzft7l h6oxjh h83pge h89egp hc524 hd7cc5:17 hiv8hj hm497e hnovgc hylcen hyzhwi ihxryo ijoa3f:11 ilvcg:17 inbn0h j91hs5 jb1v0q jeyony jfqyx4 jjw3m6 jkp7um jm5bvw jnd90f jprqql:17 jqrcgb k336v2 k3ya7u k9blh9:17 k9tx35 kipfhm:17 klbera kme2pj krhuex ktjdde kyz13n l0bikd l0sfz3:11 l9w3k8 ldn7o1 lnpet9 lpnl1t lw5tc3 lx4g49 m0idwh:17 m9hkh0 n00mzk n1u3zn n30tta:17 n8pobz n9hax1 n9hq94:11 na2s6c nlmam6 nnnlfz nu9agd nv1yby nv5sd3 nygmue o0jq7n o1geth o8idix o8y1tb ohry3w otvda2 oymui3 p32g1m p3f82m p5dz5e p6dv8a pasrdg pb2lzf:11 pea7ti pjzl3z pple7h pqm0qv py88g2:17 q98dh9 qsdx2x qt9g40 qzpvn0 r3ey4 r4viw1 r6gj4q r6n8pq rce9df rfa13x rkpuqk rmfcq0 rtoc27 rza6ut s39puw s3bfop s63xln:21 se0en2 sf003n sgg3tl sityan spkl01 spyvk6 t1c4wm t255ve t2a6mr t534ad t7x8cj tazx26 thebmq tvkz5s tz2tju u04ybe u2xqyv u55jka u6vz7i u75ewa ubjjs9:17 ubwy6r:17 ufg4tw:17 ufublr upx2nv urgav9 ux893k uz0gqd v5e75a v8ll6s:11 vc4zwx vdcd77:17 vg4gq4 vjugg6 vm2qfm vo6qof vrmr08:17 vu1my4 vvr1qy w2bj9o w63wi4 w8ol0h:17 w8zhly w9knc8 whttno wj5fdp wmz37x wyttec x81cl3:17 x99hoy xbqsei xcvw2g xf315t xgdtux:17 xjkqma xn7bv0 xshjhg:11 xwpap5 xwzebi y1qlqj y2ebfz y2frz y8126a ygdw86 yh273f ykkai2 yldjnf yotz2c yq6rur yxwmew z68ynq zg3uq3 zlrsgu zxdvu8 zyomd9';
 </script>
-<script>/* Java editor on half of the screen: write, compile and run code beside the notes.
+<script>/* Java editor: write, compile and run code over the notes. It floats, half of the screen high; drag its
+   title bar up and down, or stretch its top and bottom edges. A button puts it beside the notes instead.
    The site has no server, so the code is sent to Compiler Explorer (godbolt.org), and to
    Wandbox (wandbox.org) when that cannot be reached. Nothing is sent until Run is pressed. */
 (function () {
@@ -2712,17 +2734,27 @@ window.NOTES_JAVA_OK='101wxyk 10eztm1 10s1q6g 10z2apo 10zxy71 119pezl 11gpx9p 11
   }
 
   // ------------------------------------------------------------ what is remembered
+  // a sample is: name, code, input, the oldest Java it runs on
+  var EMPTY = 'import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        \n    }\n}\n';
   var KEY = 'notes-java', SAMPLES = [
-    ['Hello, Java', 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello, Java");\n    }\n}\n'],
-    ['Read input', 'public class Main {\n    public static void main(String[] args) {\n        // Type the values in the Input tab first, for example: 5 7\n        Scanner in = new Scanner(System.in);\n        int a = in.nextInt();\n        int b = in.nextInt();\n        System.out.println("Sum = " + (a + b));\n    }\n}\n', '5 7'],
-    ['Streams: groupingBy', 'record Emp(String name, String dept, double salary) { }\n\nList<Emp> emps = List.of(\n    new Emp("Asha", "IT", 90000),\n    new Emp("Ravi", "HR", 50000),\n    new Emp("Meena", "IT", 70000));\n\nMap<String, Double> average = emps.stream()\n    .collect(Collectors.groupingBy(Emp::dept, TreeMap::new, Collectors.averagingDouble(Emp::salary)));\n\nSystem.out.println(average);\nSystem.out.println(emps.stream().mapToDouble(Emp::salary).sum());\n'],
-    ['Virtual threads (Java 21)', 'try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {\n    for (int i = 1; i <= 3; i++) {\n        int id = i;\n        pool.submit(() -> {\n            Thread.sleep(100);\n            System.out.println("Task " + id + " on a virtual thread: " + Thread.currentThread().isVirtual());\n            return id;\n        });\n    }\n}\nSystem.out.println("All tasks are done");\n']
+    ['Empty main()', EMPTY, '', '8'],
+    ['Read input', 'public class Main {\n    public static void main(String[] args) {\n        // Type the values in the Input tab first, for example: 5 7\n        Scanner in = new Scanner(System.in);\n        int a = in.nextInt();\n        int b = in.nextInt();\n        System.out.println("Sum = " + (a + b));\n    }\n}\n', '5 7', '8'],
+    ['Streams: groupingBy', 'record Emp(String name, String dept, double salary) { }\n\nList<Emp> emps = List.of(\n    new Emp("Asha", "IT", 90000),\n    new Emp("Ravi", "HR", 50000),\n    new Emp("Meena", "IT", 70000));\n\nMap<String, Double> average = emps.stream()\n    .collect(Collectors.groupingBy(Emp::dept, TreeMap::new, Collectors.averagingDouble(Emp::salary)));\n\nSystem.out.println(average);\nSystem.out.println(emps.stream().mapToDouble(Emp::salary).sum());\n', '', '17'],
+    ['Virtual threads (Java 21)', 'try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {\n    for (int i = 1; i <= 3; i++) {\n        int id = i;\n        pool.submit(() -> {\n            Thread.sleep(100);\n            System.out.println("Task " + id + " on a virtual thread: " + Thread.currentThread().isVirtual());\n            return id;\n        });\n    }\n}\nSystem.out.println("All tasks are done");\n', '', '21']
   ];
-  var st = { open: false, version: '21', w: 50, slot: 'mine', mine: SAMPLES[0][1], mineIn: '', ex: '', exIn: '', exName: '', exFrom: '' };
-  try { var old = JSON.parse(localStorage.getItem(KEY) || '{}'); Object.keys(st).forEach(function (k) { if (typeof old[k] === typeof st[k]) st[k] = old[k]; }); } catch (e) { }
+  // y and h are parts of the window height; y: 1 means as low as it goes
+  var st = { open: false, version: '8', exVer: '8', mode: 'float', y: 1, h: 0.5, w: 50, slot: 'mine', mine: EMPTY, mineIn: '', ex: '', exIn: '', exName: '', exFrom: '' };
+  try {
+    var old = JSON.parse(localStorage.getItem(KEY) || '{}');
+    if (!old.exVer) { delete old.version; if (/^public class Main \{\n    public static void main\(String\[\] args\) \{\n        System\.out\.println\("Hello, Java"\);\n    \}\n\}\n$/.test(old.mine)) delete old.mine; } // saved before Java 8 became the default
+    Object.keys(st).forEach(function (k) { if (typeof old[k] === typeof st[k]) st[k] = old[k]; });
+  } catch (e) { }
   st.open = false;
+  if (st.mode !== 'side') st.mode = 'float';
   if (!st.ex) st.slot = 'mine';
-  if (!VERSIONS.some(function (v) { return v[0] === st.version; })) st.version = '21';
+  if (!VERSIONS.some(function (v) { return v[0] === st.version; })) st.version = '8';
+  if (!VERSIONS.some(function (v) { return v[0] === st.exVer; })) st.exVer = '21';
+  function version() { return st.slot === 'ex' ? st.exVer : st.version; }
   var timer = 0;
   function save() { clearTimeout(timer); timer = 0; try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { } }
   function later() { clearTimeout(timer); timer = setTimeout(save, 400); }
@@ -2733,10 +2765,13 @@ window.NOTES_JAVA_OK='101wxyk 10eztm1 10s1q6g 10z2apo 10zxy71 119pezl 11gpx9p 11
   root.className = 'jr'; root.hidden = true; root.setAttribute('aria-label', 'Java editor');
   root.innerHTML =
     '<i class="jr-grip" role="separator" aria-orientation="vertical" aria-label="Width of the Java editor" tabindex="0" title="Drag to change the width. Double-click for half."></i>' +
-    '<div class="jr-head"><b>Java</b>' +
+    '<i class="jr-edge jr-top" data-e="t" role="separator" aria-orientation="horizontal" aria-label="Top edge of the Java editor" tabindex="0" title="Drag to change the height"></i>' +
+    '<i class="jr-edge jr-bottom" data-e="b" role="separator" aria-orientation="horizontal" aria-label="Bottom edge of the Java editor" tabindex="0" title="Drag to change the height"></i>' +
+    '<div class="jr-head"><span class="jr-move" role="button" tabindex="0" aria-label="Move the Java editor with the up and down arrow keys" title="Drag up or down. Double-click for half of the screen.">⠿</span><b>Java</b>' +
     '<select class="jr-pick" aria-label="Which code to show"></select>' +
     '<select class="jr-ver" aria-label="Java version">' + VERSIONS.map(function (v) { return '<option value="' + v[0] + '">Java ' + v[0] + '</option>'; }).join('') + '</select>' +
     '<button type="button" class="jr-run" title="Compile and run (Ctrl+Enter)">▶ Run</button>' +
+    '<button type="button" class="vid-b jr-mode" data-j="mode"></button>' +
     '<button type="button" class="vid-b" data-j="close" aria-label="Close the Java editor" title="Close">✕</button></div>' +
     '<div class="jr-ed"><pre class="jr-nums" aria-hidden="true"></pre><div class="jr-code"><pre class="hl" aria-hidden="true"></pre>' +
     '<textarea aria-label="Java code. Press Escape, then Tab, to leave the editor." spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div></div>' +
@@ -2778,11 +2813,15 @@ window.NOTES_JAVA_OK='101wxyk 10eztm1 10s1q6g 10z2apo 10zxy71 119pezl 11gpx9p 11
   function show(slot) {
     stop(); st.slot = slot; bad = {};
     area.value = slot === 'ex' ? st.ex : st.mine; input.value = slot === 'ex' ? st.exIn : st.mineIn;
-    options(); draw(); el('.jr-ed').scrollTop = el('.jr-ed').scrollLeft = 0;
-    state.textContent = ''; say('<p class="jr-hint">Press Run, or Ctrl+Enter. A class and a main method are optional: a few lines of code are enough.</p>');
+    ver.value = version(); options(); draw(); el('.jr-ed').scrollTop = el('.jr-ed').scrollLeft = 0;
+    state.textContent = ''; say('<p class="jr-hint">Write your code inside main(), then press Run or Ctrl+Enter. A few lines without a class also work.</p>');
     tab('out'); save();
   }
-  function example(name, code, inp) { st.ex = st.exFrom = complete(code); st.exIn = inp || ''; st.exName = name; show('ex'); }
+  function example(name, code, inp, needs) {          // runs on Java 8, or on the oldest version it needs
+    st.exVer = needs && +needs > +st.version ? needs : st.version;
+    st.ex = st.exFrom = complete(code); st.exIn = inp || ''; st.exName = name; show('ex');
+    if (st.exVer !== st.version) say('<p class="jr-hint">This example needs Java ' + st.exVer + ', so that version is selected.</p>');
+  }
   function tab(t) {
     root.querySelectorAll('[data-t]').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.t === t); });
     out.hidden = t !== 'out'; input.hidden = t !== 'in';
@@ -2798,6 +2837,7 @@ window.NOTES_JAVA_OK='101wxyk 10eztm1 10s1q6g 10z2apo 10zxy71 119pezl 11gpx9p 11
       return l.replace(/^(?:<source>|[\w./-]*\.java):(\d+):\s*/, function (m, k) { var n = prog.line(+k); if (n && /error:/.test(l)) bad[n] = true; return n ? 'line ' + n + ': ' : ''; });
     }).join('\n').replace(/^Note: .*\n?/gm, '').trim();
   }
+  var NEWER = /\brecord\s+\w+\s*[(<]|"""|\bvar\s+\w+\s*[=:]|\b(?:List|Set|Map)\.(?:of|copyOf|entry)\w*\(|\.toList\(\)|\bsealed\b|\bcase\b[^:\n]*->|\binstanceof\s+[\w.<>?]+\s+\w+|\.(?:isBlank|strip|repeat|lines)\(|ofVirtual|newVirtualThread/;
   function run() {
     if (job) { stop(); state.textContent = 'Stopped'; return; }
     var code = area.value, prog, mine, t0 = Date.now();
@@ -2808,12 +2848,13 @@ window.NOTES_JAVA_OK='101wxyk 10eztm1 10s1q6g 10z2apo 10zxy71 119pezl 11gpx9p 11
     runBtn.textContent = '■ Stop'; runBtn.classList.add('busy');
     say(''); state.textContent = 'Running…';
     tick = setInterval(function () { var s = Math.round((Date.now() - t0) / 1000); state.textContent = 'Running… ' + s + ' s'; if (s > 45) mine.abort(); }, 1000);
-    execute(st.version, prog.source, input.value, mine.signal).then(function (r) {
+    var on = version();
+    execute(on, prog.source, input.value, mine.signal).then(function (r) {
       if (job !== mine) return;
       stop();
       if (!r.built) {
         state.textContent = 'Did not compile';
-        say('<pre class="jr-bad">' + lineLinks(compileText(r.compile, prog)) + '</pre>'); draw(); return;
+        say('<pre class="jr-bad">' + lineLinks(compileText(r.compile, prog)) + '</pre>' + (+on < 17 && NEWER.test(code) ? '<p class="jr-hint">This code seems to use a newer Java. Choose Java 21 at the top and run it again.</p>' : '')); draw(); return;
       }
       var err = r.err.replace(/\n?Killed - execution timed out[^\n]*|\n?Program terminated with signal[^\n]*/g, '').replace(/\((?:example|prog|Main)\.java:(\d+)\)/g, function (m, k) { var n = prog.line(+k); return n ? '(line ' + n + ')' : '(added code)'; }).trim();
       var html = r.out ? '<pre>' + esc(r.out) + '</pre>' : '';
@@ -2822,7 +2863,7 @@ window.NOTES_JAVA_OK='101wxyk 10eztm1 10s1q6g 10z2apo 10zxy71 119pezl 11gpx9p 11
       if (r.late) html += '<p class="jr-hint">Stopped, because the program was still running after 20 seconds. Look for a loop that never ends.</p>';
       if (/NoSuchElementException/.test(err) && /System\.in/.test(code)) html += '<p class="jr-hint">The program wanted more input than it got. Type it in the Input tab and run again.</p>';
       if (!html) html = '<p class="jr-hint">' + (prog.empty ? 'It compiled, but nothing calls this code yet. Add a line below it, such as <code>System.out.println(…);</code>, to see a result.' : 'It ran and printed nothing.') + '</p>';
-      state.textContent = (r.late ? 'Stopped' : r.code && err ? 'Ended with an error' : 'Done') + (r.ms ? ' in ' + (r.ms < 1000 ? r.ms + ' ms' : (r.ms / 1000).toFixed(1) + ' s') : '') + (r.on !== st.version ? ', on Java ' + r.on : '');
+      state.textContent = (r.late ? 'Stopped' : r.code && err ? 'Ended with an error' : 'Done') + (r.ms ? ' in ' + (r.ms < 1000 ? r.ms + ' ms' : (r.ms / 1000).toFixed(1) + ' s') : '') + (r.on !== on ? ', on Java ' + r.on : '');
       say(html);
     }).catch(function () {
       if (job !== mine) return;
@@ -2869,16 +2910,17 @@ window.NOTES_JAVA_OK='101wxyk 10eztm1 10s1q6g 10z2apo 10zxy71 119pezl 11gpx9p 11
   input.addEventListener('input', function () { if (st.slot === 'ex') st.exIn = input.value; else st.mineIn = input.value; later(); });
   root.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!job) run(); } });
   runBtn.addEventListener('click', run);
-  ver.addEventListener('change', function () { st.version = ver.value; save(); });
+  ver.addEventListener('change', function () { if (st.slot === 'ex') st.exVer = ver.value; else st.version = ver.value; save(); });
   pick.addEventListener('change', function () {
     var v = pick.value;
     if (v === 'mine' || v === 'ex') show(v);
     else if (v === 'reset') { st.ex = st.exFrom; show('ex'); }
-    else example(SAMPLES[v][0], SAMPLES[v][1], SAMPLES[v][2]);
+    else example(SAMPLES[v][0], SAMPLES[v][1], SAMPLES[v][2], SAMPLES[v][3]);
   });
   root.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
     if (b.dataset.j === 'close') toggle(false);
+    else if (b.dataset.j === 'mode') { st.mode = st.mode === 'side' ? 'float' : 'side'; layout(); save(); }
     else if (b.dataset.t) { tab(b.dataset.t); if (b.dataset.t === 'in') input.focus(); }
     else if (b.dataset.line) {
       var l = area.value.split('\n'), k = Math.min(+b.dataset.line, l.length), at = l.slice(0, k - 1).join('\n').length + (k > 1 ? 1 : 0);
@@ -2888,29 +2930,76 @@ window.NOTES_JAVA_OK='101wxyk 10eztm1 10s1q6g 10z2apo 10zxy71 119pezl 11gpx9p 11
   });
 
   // ------------------------------------------------------------ open, close, width
+  var MIN = 230;
+  function topH() { return parseInt(getComputedStyle(document.documentElement).getPropertyValue('--top-h'), 10) || 60; }
+  function box() {                                    // where the floating panel is now, in pixels
+    var all = window.innerHeight, t = topH(), h = Math.round(Math.min(all - t, Math.max(MIN, st.h * all)));
+    return { y: Math.round(Math.min(all - h, Math.max(t, st.y * all))), h: h };
+  }
+  function setBox(y, h) {
+    var all = window.innerHeight, t = topH();
+    h = Math.min(all - t, Math.max(MIN, h)); y = Math.min(all - h, Math.max(t, y));
+    st.h = h / all; st.y = all - h - y < 2 ? 1 : y / all;
+    place();
+  }
+  function place() {
+    var on = st.mode === 'float', b = box();
+    root.style.top = on ? b.y + 'px' : ''; root.style.height = on ? b.h + 'px' : '';
+    document.documentElement.style.setProperty('--java-h', b.h + 'px');
+  }
   function layout() {
-    var w = Math.min(75, Math.max(30, st.w));
+    var w = Math.min(75, Math.max(30, st.w)), side = st.mode === 'side', m = el('.jr-mode');
     document.documentElement.style.setProperty('--java-w', w + 'vw');
     grip.setAttribute('aria-valuenow', Math.round(w)); grip.setAttribute('aria-valuemin', 30); grip.setAttribute('aria-valuemax', 75);
-    root.hidden = !st.open; document.body.classList.toggle('java-open', st.open);
+    root.hidden = !st.open; root.classList.toggle('float', !side);
+    document.body.classList.toggle('java-open', st.open && side); document.body.classList.toggle('java-float', st.open && !side);
+    m.textContent = side ? '❐' : '◨'; m.title = side ? 'Float over the page' : 'Put it beside the notes'; m.setAttribute('aria-label', m.title);
     if (topBtn) topBtn.setAttribute('aria-pressed', st.open);
-    window.dispatchEvent(new Event('resize'));        // the video panel makes room
+    window.dispatchEvent(new Event('resize'));        // places this panel, and the video makes room
   }
+  window.addEventListener('resize', place);
   var from = null;
   function toggle(on) {
     on = on === undefined ? !st.open : on;
     if (on === st.open) return;
     if (on) from = document.activeElement; else stop();
     st.open = on; layout();
-    if (on) { if (window.innerWidth > 900) area.focus({ preventScroll: true }); }
+    if (on) {
+      if (window.innerWidth > 900) area.focus({ preventScroll: true });
+      if (area.value === EMPTY) { var at = EMPTY.indexOf('        \n') + 8; area.setSelectionRange(at, at); }   // ready to type inside main
+    }
     else if (from && document.contains(from)) from.focus({ preventScroll: true });
   }
-  grip.addEventListener('pointerdown', function (e) {
+  function track(e, target, move) {                   // follows the pointer until it is released
     if (e.button) return;
-    e.preventDefault(); grip.setPointerCapture(e.pointerId); document.body.classList.add('java-drag');
-    function mv(ev) { st.w = Math.min(75, Math.max(30, 100 - 100 * ev.clientX / window.innerWidth)); if (Math.abs(st.w - 50) < 1.5) st.w = 50; layout(); }
-    function end() { grip.removeEventListener('pointermove', mv); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end); document.body.classList.remove('java-drag'); save(); }
-    grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+    e.preventDefault(); target.setPointerCapture(e.pointerId); document.body.classList.add('java-drag');
+    var y0 = e.clientY;
+    function mv(ev) { move(ev.clientY - y0, ev); }
+    function end() { target.removeEventListener('pointermove', mv); target.removeEventListener('pointerup', end); target.removeEventListener('pointercancel', end); document.body.classList.remove('java-drag'); save(); }
+    target.addEventListener('pointermove', mv); target.addEventListener('pointerup', end); target.addEventListener('pointercancel', end);
+  }
+  function half() { st.y = 1; st.h = 0.5; place(); save(); }
+  var head = el('.jr-head');
+  head.addEventListener('pointerdown', function (e) {
+    if (st.mode !== 'float' || e.target.closest('button, select')) return;
+    var b = box(); track(e, head, function (dy) { setBox(b.y + dy, b.h); });
+  });
+  head.addEventListener('dblclick', function (e) { if (st.mode === 'float' && !e.target.closest('button, select')) half(); });
+  el('.jr-move').addEventListener('keydown', function (e) {
+    var d = { ArrowUp: -40, ArrowDown: 40 }[e.key]; if (!d) return;
+    e.preventDefault(); var b = box(); setBox(b.y + d, b.h); save();
+  });
+  function stretch(edge, b, dy) {                     // the other edge stays where it is
+    if (edge === 't') { dy = Math.min(b.h - MIN, Math.max(topH() - b.y, dy)); setBox(b.y + dy, b.h - dy); }
+    else setBox(b.y, Math.min(window.innerHeight - b.y, b.h + dy));
+  }
+  root.querySelectorAll('.jr-edge').forEach(function (g) {
+    g.addEventListener('pointerdown', function (e) { var b = box(); track(e, g, function (dy) { stretch(g.dataset.e, b, dy); }); });
+    g.addEventListener('dblclick', half);
+    g.addEventListener('keydown', function (e) { var d = { ArrowUp: -40, ArrowDown: 40 }[e.key]; if (d) { e.preventDefault(); stretch(g.dataset.e, box(), d); save(); } });
+  });
+  grip.addEventListener('pointerdown', function (e) {
+    track(e, grip, function (dy, ev) { st.w = Math.min(75, Math.max(30, 100 - 100 * ev.clientX / window.innerWidth)); if (Math.abs(st.w - 50) < 1.5) st.w = 50; layout(); });
   });
   grip.addEventListener('dblclick', function () { st.w = 50; layout(); save(); });
   grip.addEventListener('keydown', function (e) { var d = { ArrowLeft: 5, ArrowRight: -5 }[e.key]; if (d) { e.preventDefault(); st.w = Math.min(75, Math.max(30, st.w + d)); layout(); save(); } });
@@ -2922,7 +3011,7 @@ window.NOTES_JAVA_OK='101wxyk 10eztm1 10s1q6g 10z2apo 10zxy71 119pezl 11gpx9p 11
 
   // ------------------------------------------------------------ "Try it" on the examples that compile
   var ok = {}, page = document.getElementById('main');
-  (window.NOTES_JAVA_OK || '').split(' ').forEach(function (k) { ok[k] = true; });
+  (window.NOTES_JAVA_OK || '').split(' ').forEach(function (k) { k = k.split(':'); ok[k[0]] = k[1] || '8'; });   // code:version
   function mark() {
     page.querySelectorAll('.code-bar:not([data-java])').forEach(function (bar) {
       bar.dataset.java = '1';
@@ -2933,15 +3022,15 @@ window.NOTES_JAVA_OK='101wxyk 10eztm1 10s1q6g 10z2apo 10zxy71 119pezl 11gpx9p 11
       b.addEventListener('click', function (e) {
         e.stopPropagation();
         var card = bar.closest('.qcard'), h = card && card.querySelector('h3');
-        toggle(true); example(h ? h.textContent : 'Example from the notes', code.textContent);
+        toggle(true); example(h ? h.textContent : 'Example from the notes', code.textContent, '', ok[key(code.textContent)]);
       });
       bar.insertBefore(b, bar.querySelector('.copy'));
     });
   }
   if (page) { new MutationObserver(mark).observe(page, { childList: true, subtree: true }); mark(); }
 
-  ver.value = st.version; show(st.slot); layout();
-  window.NotesJava = { open: function () { toggle(true); }, close: function () { toggle(false); }, load: function (name, code, inp) { toggle(true); example(name, code, inp); } };
+  show(st.slot); layout();
+  window.NotesJava = { open: function () { toggle(true); }, close: function () { toggle(false); }, load: function (name, code, inp, needs) { toggle(true); example(name, code, inp, needs); } };
 })();
 </script>
 <script>(function () {
