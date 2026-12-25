@@ -1,4 +1,5 @@
-/* Java editor on half of the screen: write, compile and run code beside the notes.
+/* Java editor: write, compile and run code over the notes. It floats, half of the screen high; drag its
+   title bar up and down, or stretch its top and bottom edges. A button puts it beside the notes instead.
    The site has no server, so the code is sent to Compiler Explorer (godbolt.org), and to
    Wandbox (wandbox.org) when that cannot be reached. Nothing is sent until Run is pressed. */
 (function () {
@@ -150,9 +151,11 @@
     ['Streams: groupingBy', 'record Emp(String name, String dept, double salary) { }\n\nList<Emp> emps = List.of(\n    new Emp("Asha", "IT", 90000),\n    new Emp("Ravi", "HR", 50000),\n    new Emp("Meena", "IT", 70000));\n\nMap<String, Double> average = emps.stream()\n    .collect(Collectors.groupingBy(Emp::dept, TreeMap::new, Collectors.averagingDouble(Emp::salary)));\n\nSystem.out.println(average);\nSystem.out.println(emps.stream().mapToDouble(Emp::salary).sum());\n'],
     ['Virtual threads (Java 21)', 'try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {\n    for (int i = 1; i <= 3; i++) {\n        int id = i;\n        pool.submit(() -> {\n            Thread.sleep(100);\n            System.out.println("Task " + id + " on a virtual thread: " + Thread.currentThread().isVirtual());\n            return id;\n        });\n    }\n}\nSystem.out.println("All tasks are done");\n']
   ];
-  var st = { open: false, version: '21', w: 50, slot: 'mine', mine: SAMPLES[0][1], mineIn: '', ex: '', exIn: '', exName: '', exFrom: '' };
+  // y and h are parts of the window height; y: 1 means as low as it goes
+  var st = { open: false, version: '21', mode: 'float', y: 1, h: 0.5, w: 50, slot: 'mine', mine: SAMPLES[0][1], mineIn: '', ex: '', exIn: '', exName: '', exFrom: '' };
   try { var old = JSON.parse(localStorage.getItem(KEY) || '{}'); Object.keys(st).forEach(function (k) { if (typeof old[k] === typeof st[k]) st[k] = old[k]; }); } catch (e) { }
   st.open = false;
+  if (st.mode !== 'side') st.mode = 'float';
   if (!st.ex) st.slot = 'mine';
   if (!VERSIONS.some(function (v) { return v[0] === st.version; })) st.version = '21';
   var timer = 0;
@@ -165,10 +168,13 @@
   root.className = 'jr'; root.hidden = true; root.setAttribute('aria-label', 'Java editor');
   root.innerHTML =
     '<i class="jr-grip" role="separator" aria-orientation="vertical" aria-label="Width of the Java editor" tabindex="0" title="Drag to change the width. Double-click for half."></i>' +
-    '<div class="jr-head"><b>Java</b>' +
+    '<i class="jr-edge jr-top" data-e="t" role="separator" aria-orientation="horizontal" aria-label="Top edge of the Java editor" tabindex="0" title="Drag to change the height"></i>' +
+    '<i class="jr-edge jr-bottom" data-e="b" role="separator" aria-orientation="horizontal" aria-label="Bottom edge of the Java editor" tabindex="0" title="Drag to change the height"></i>' +
+    '<div class="jr-head"><span class="jr-move" role="button" tabindex="0" aria-label="Move the Java editor with the up and down arrow keys" title="Drag up or down. Double-click for half of the screen.">⠿</span><b>Java</b>' +
     '<select class="jr-pick" aria-label="Which code to show"></select>' +
     '<select class="jr-ver" aria-label="Java version">' + VERSIONS.map(function (v) { return '<option value="' + v[0] + '">Java ' + v[0] + '</option>'; }).join('') + '</select>' +
     '<button type="button" class="jr-run" title="Compile and run (Ctrl+Enter)">▶ Run</button>' +
+    '<button type="button" class="vid-b jr-mode" data-j="mode"></button>' +
     '<button type="button" class="vid-b" data-j="close" aria-label="Close the Java editor" title="Close">✕</button></div>' +
     '<div class="jr-ed"><pre class="jr-nums" aria-hidden="true"></pre><div class="jr-code"><pre class="hl" aria-hidden="true"></pre>' +
     '<textarea aria-label="Java code. Press Escape, then Tab, to leave the editor." spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off"></textarea></div></div>' +
@@ -311,6 +317,7 @@
   root.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
     if (b.dataset.j === 'close') toggle(false);
+    else if (b.dataset.j === 'mode') { st.mode = st.mode === 'side' ? 'float' : 'side'; layout(); save(); }
     else if (b.dataset.t) { tab(b.dataset.t); if (b.dataset.t === 'in') input.focus(); }
     else if (b.dataset.line) {
       var l = area.value.split('\n'), k = Math.min(+b.dataset.line, l.length), at = l.slice(0, k - 1).join('\n').length + (k > 1 ? 1 : 0);
@@ -320,14 +327,34 @@
   });
 
   // ------------------------------------------------------------ open, close, width
+  var MIN = 230;
+  function topH() { return parseInt(getComputedStyle(document.documentElement).getPropertyValue('--top-h'), 10) || 60; }
+  function box() {                                    // where the floating panel is now, in pixels
+    var all = window.innerHeight, t = topH(), h = Math.round(Math.min(all - t, Math.max(MIN, st.h * all)));
+    return { y: Math.round(Math.min(all - h, Math.max(t, st.y * all))), h: h };
+  }
+  function setBox(y, h) {
+    var all = window.innerHeight, t = topH();
+    h = Math.min(all - t, Math.max(MIN, h)); y = Math.min(all - h, Math.max(t, y));
+    st.h = h / all; st.y = all - h - y < 2 ? 1 : y / all;
+    place();
+  }
+  function place() {
+    var on = st.mode === 'float', b = box();
+    root.style.top = on ? b.y + 'px' : ''; root.style.height = on ? b.h + 'px' : '';
+    document.documentElement.style.setProperty('--java-h', b.h + 'px');
+  }
   function layout() {
-    var w = Math.min(75, Math.max(30, st.w));
+    var w = Math.min(75, Math.max(30, st.w)), side = st.mode === 'side', m = el('.jr-mode');
     document.documentElement.style.setProperty('--java-w', w + 'vw');
     grip.setAttribute('aria-valuenow', Math.round(w)); grip.setAttribute('aria-valuemin', 30); grip.setAttribute('aria-valuemax', 75);
-    root.hidden = !st.open; document.body.classList.toggle('java-open', st.open);
+    root.hidden = !st.open; root.classList.toggle('float', !side);
+    document.body.classList.toggle('java-open', st.open && side); document.body.classList.toggle('java-float', st.open && !side);
+    m.textContent = side ? '❐' : '◨'; m.title = side ? 'Float over the page' : 'Put it beside the notes'; m.setAttribute('aria-label', m.title);
     if (topBtn) topBtn.setAttribute('aria-pressed', st.open);
-    window.dispatchEvent(new Event('resize'));        // the video panel makes room
+    window.dispatchEvent(new Event('resize'));        // places this panel, and the video makes room
   }
+  window.addEventListener('resize', place);
   var from = null;
   function toggle(on) {
     on = on === undefined ? !st.open : on;
@@ -337,12 +364,36 @@
     if (on) { if (window.innerWidth > 900) area.focus({ preventScroll: true }); }
     else if (from && document.contains(from)) from.focus({ preventScroll: true });
   }
-  grip.addEventListener('pointerdown', function (e) {
+  function track(e, target, move) {                   // follows the pointer until it is released
     if (e.button) return;
-    e.preventDefault(); grip.setPointerCapture(e.pointerId); document.body.classList.add('java-drag');
-    function mv(ev) { st.w = Math.min(75, Math.max(30, 100 - 100 * ev.clientX / window.innerWidth)); if (Math.abs(st.w - 50) < 1.5) st.w = 50; layout(); }
-    function end() { grip.removeEventListener('pointermove', mv); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end); document.body.classList.remove('java-drag'); save(); }
-    grip.addEventListener('pointermove', mv); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+    e.preventDefault(); target.setPointerCapture(e.pointerId); document.body.classList.add('java-drag');
+    var y0 = e.clientY;
+    function mv(ev) { move(ev.clientY - y0, ev); }
+    function end() { target.removeEventListener('pointermove', mv); target.removeEventListener('pointerup', end); target.removeEventListener('pointercancel', end); document.body.classList.remove('java-drag'); save(); }
+    target.addEventListener('pointermove', mv); target.addEventListener('pointerup', end); target.addEventListener('pointercancel', end);
+  }
+  function half() { st.y = 1; st.h = 0.5; place(); save(); }
+  var head = el('.jr-head');
+  head.addEventListener('pointerdown', function (e) {
+    if (st.mode !== 'float' || e.target.closest('button, select')) return;
+    var b = box(); track(e, head, function (dy) { setBox(b.y + dy, b.h); });
+  });
+  head.addEventListener('dblclick', function (e) { if (st.mode === 'float' && !e.target.closest('button, select')) half(); });
+  el('.jr-move').addEventListener('keydown', function (e) {
+    var d = { ArrowUp: -40, ArrowDown: 40 }[e.key]; if (!d) return;
+    e.preventDefault(); var b = box(); setBox(b.y + d, b.h); save();
+  });
+  function stretch(edge, b, dy) {                     // the other edge stays where it is
+    if (edge === 't') { dy = Math.min(b.h - MIN, Math.max(topH() - b.y, dy)); setBox(b.y + dy, b.h - dy); }
+    else setBox(b.y, Math.min(window.innerHeight - b.y, b.h + dy));
+  }
+  root.querySelectorAll('.jr-edge').forEach(function (g) {
+    g.addEventListener('pointerdown', function (e) { var b = box(); track(e, g, function (dy) { stretch(g.dataset.e, b, dy); }); });
+    g.addEventListener('dblclick', half);
+    g.addEventListener('keydown', function (e) { var d = { ArrowUp: -40, ArrowDown: 40 }[e.key]; if (d) { e.preventDefault(); stretch(g.dataset.e, box(), d); save(); } });
+  });
+  grip.addEventListener('pointerdown', function (e) {
+    track(e, grip, function (dy, ev) { st.w = Math.min(75, Math.max(30, 100 - 100 * ev.clientX / window.innerWidth)); if (Math.abs(st.w - 50) < 1.5) st.w = 50; layout(); });
   });
   grip.addEventListener('dblclick', function () { st.w = 50; layout(); save(); });
   grip.addEventListener('keydown', function (e) { var d = { ArrowLeft: 5, ArrowRight: -5 }[e.key]; if (d) { e.preventDefault(); st.w = Math.min(75, Math.max(30, st.w + d)); layout(); save(); } });
