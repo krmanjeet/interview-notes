@@ -10,6 +10,7 @@
     q.n = i;
     if (window.NotesTutorials) window.NotesTutorials.tag(q);
     BYID[q.id] = q;
+    if (q.x) q.x = q.x.replace(/\*\*|`/g, '');
     q._hay = (q.q + ' ' + q.x + ' ' + (q.sec || '') + ' ' + (TOPIC[q.t] ? TOPIC[q.t].name : '')).toLowerCase();
     q._title = q.q.toLowerCase();
   });
@@ -19,7 +20,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var main = $('#main');
   var searchEl = $('#search');
-  var state = { filter: 'all', query: '', level: '', popular: false };
+  var state = { filter: 'all', query: '', level: '', popular: false, version: 0 };
 
   // ------------------------------------------------------------ storage
   var STAR_KEY = 'notes-revised';
@@ -78,7 +79,7 @@
 
   function cardHTML(q, num, opts) {
     opts = opts || {};
-    var title = opts.toks ? highlight(q.q, opts.toks) : fmtTitle(q);
+    var title = opts.toks ? highlight(q.q, opts.toks) : opts.short && q.df ? esc(q.df) : fmtTitle(q);
     return '<article class="qcard' + (revised[q.id] ? ' revised' : '') + '" data-id="' + q.id + '">' +
       '<div class="qhead" role="button" tabindex="0" aria-expanded="false">' +
       '<span class="qnum">' + num + '</span>' +
@@ -117,7 +118,7 @@
 
   // ------------------------------------------------------------ filters
   var FILTERS = [
-    ['all', 'All'], ['sc', 'Scenario'], ['an', 'Animated'], ['ex', 'Explained'], ['q', 'Questions'], ['n', 'Concept notes'], ['code', 'Has code'], ['table', 'Has table'],
+    ['all', 'All'], ['df', 'Differences'], ['sc', 'Scenario'], ['an', 'Animated'], ['ex', 'Explained'], ['q', 'Questions'], ['n', 'Concept notes'], ['code', 'Has code'], ['table', 'Has table'],
     ['diagram', 'Has diagram'], ['merged', 'Merged duplicates'], ['todo', 'Not revised']
   ];
   // the level row is only shown on the DSA page, so it only filters there
@@ -129,8 +130,18 @@
       ['E', 'M', 'H'].map(function (l) { return chip(l, LEVEL[l], state.level === l, n(function (q) { return q.lvl === l; })); }).join('') +
       chip('pop', '★ Popular', state.popular, n(function (q) { return q.pop; })) + '</div>';
   }
+  // Java version buttons, only on the Modern Java page
+  function hasVersion(q, v) { return !!q.jv && q.jv.indexOf(v) >= 0; }
+  function versionHTML(list) {
+    var chip = function (v, name) {
+      var on = state.version === v;
+      return '<button class="chip' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-version="' + v + '">' + name + (v ? ' <i>' + list.filter(function (q) { return hasVersion(q, v); }).length + '</i>' : '') + '</button>';
+    };
+    return '<div class="toolbar levels" role="group" aria-label="Java version">' + chip(0, 'All versions') + chip(11, 'Java 11') + chip(17, 'Java 17') + chip(21, 'Java 21') + '</div>';
+  }
   function passFilter(q) {
     switch (state.filter) {
+      case 'df': return !!q.df;
       case 'sc': return !!q.sc;
       case 'an': return !!q.an;
       case 'ex': return !!q.ex;
@@ -175,7 +186,8 @@
       '<div class="page-head"><div class="page-ico">' + t.icon + '</div><div><h1>' + esc(t.name) + '</h1><p>' + esc(t.desc) +
       '</p><p class="result-note">' + list.length + ' questions · ' + done + ' revised</p></div></div>' +
       (vis.length ? '<div class="topic-visuals"><div class="gallery">' + vis.map(visualFig).join('') + '</div></div>' : '') +
-      renderList(list, { levels: slug === 'dsa' });
+      topicVideos(slug) + (slug === 'modern-java' ? versionHTML(list) : '') +
+      renderList(slug === 'modern-java' && state.version ? list.filter(function (q) { return hasVersion(q, state.version); }) : list, { levels: slug === 'dsa' });
     loadTopic(slug, function () {});
   }
 
@@ -208,14 +220,33 @@
   }
 
   function guideButtons(g) {
-    return g.videos.map(function (v, i) { return '<button type="button" class="small-btn" data-act="video" data-guide="' + g.id + '" data-tab="' + i + '">▶ ' + esc(v.tab) + '</button>'; }).join('');
+    return g.videos.map(function (v, i) { return '<button type="button" class="small-btn" data-act="video" data-guide="' + g.id + '" data-tab="' + i + '">▶ ' + esc(v.tab) + (g.mixed ? ' <span class="by">' + esc(v.by) + '</span>' : '') + '</button>'; }).join('');
+  }
+  function topicVideos(slug) {
+    return window.NotesTutorials.guides.filter(function (g) { return g.topic === slug; }).map(function (g) {
+      return '<div class="vid-row swipe"><span>Videos</span>' + guideButtons(g) + '</div>';
+    }).join('');
+  }
+
+  // every "X vs Y" comparison, in one list or for one topic
+  function viewDifferences(slug) {
+    var place = {};
+    TOPICS.forEach(function (t, i) { place[t.slug] = i; });
+    var all = Q.filter(function (q) { return q.df; }).sort(function (a, b) { return place[a.t] - place[b.t]; });
+    var chip = function (s, name, n) { return '<a class="chip' + ((slug || '') === s ? ' on' : '') + '" href="#/differences' + (s ? '/' + s : '') + '">' + esc(name) + ' <i>' + n + '</i></a>'; };
+    main.innerHTML = '<div class="page-head"><div class="page-ico">⚖️</div><div><h1>Differences</h1><p>The "X vs Y" questions interviewers like, each as a table with a short answer to say out loud.</p></div></div>' +
+      '<div class="toolbar levels swipe" role="group" aria-label="Topic">' + chip('', 'All topics', all.length) + TOPICS.map(function (t) {
+        var n = all.filter(function (q) { return q.t === t.slug; }).length;
+        return n ? chip(t.slug, t.name, n) : '';
+      }).join('') + '</div>' +
+      renderList(all.filter(function (q) { return !slug || q.t === slug; }), { showTopic: !slug, short: true });
   }
   function viewTutorials() {
     var dsa = (byTopic.dsa || []).filter(hasVideo).length, aws = (byTopic.aws || []).filter(hasVideo).length;
     main.innerHTML = '<div class="page-head"><div class="page-ico">📺</div><div><h1>Video tutorials</h1><p>Videos play next to your notes. Drag the window anywhere, or stretch it by its edges.</p></div></div>' +
       '<div class="guides">' + window.NotesTutorials.guides.map(function (g) {
-        return '<section class="guide g-' + g.id + '"><h2>' + esc(g.name) + '</h2><p class="guide-by">' + (g.topic ? 'By ' : 'Official videos by ') + esc(g.by) + '</p><p>' + esc(g.text) + '</p><div class="guide-b">' + guideButtons(g) + '</div>' +
-          (g.topic ? '<a href="#/topic/' + g.topic + '">' + aws + ' AWS questions have a lesson</a>' : '') + '</section>';
+        return '<section class="guide g-' + g.id + '"><h2>' + esc(g.name) + '</h2>' + (g.mixed ? '' : '<p class="guide-by">' + (g.topic ? 'By ' : 'Official videos by ') + esc(g.by) + '</p>') + '<p>' + esc(g.text) + '</p><div class="guide-b">' + guideButtons(g) + '</div>' +
+          (g.topic && TOPIC[g.topic] ? '<a href="#/topic/' + g.topic + '">' + (g.mixed ? 'Open the ' + esc(TOPIC[g.topic].name) + ' questions' : aws + ' AWS questions have a lesson') + '</a>' : '') + '</section>';
       }).join('') +
       '<section class="guide g-dsa"><h2>DSA problems</h2><p class="guide-by">By Love Babbar, Apna College and NeetCode (English)</p><p>Open a problem and switch teachers with the tabs.</p><a class="btn" href="#/topic/dsa">Open ' + dsa + ' problems with videos</a></section></div>';
   }
@@ -374,7 +405,7 @@
         var done = (byTopic[t.slug] || []).filter(function (q) { return revised[q.id]; }).length;
         return '<a href="#/topic/' + t.slug + '"><span class="lp-ti" aria-hidden="true">' + t.icon + '</span><span><b>' + esc(t.name) + '</b><small>' + t.n + ' questions' + (done ? ', ' + done + ' revised' : '') + '</small></span></a>';
       }).join('') + '</div>' +
-      '<p class="lp-more">Or go by format: <a href="#/scenarios">scenario questions</a>, <a href="#/animations">animations</a>, <a href="#/visual">hand-drawn visual notes</a>, or <a href="#/quiz">one random question</a>.</p></section></div>';
+      '<p class="lp-more">Or go by format: <a href="#/differences">differences in tables</a>, <a href="#/scenarios">scenario questions</a>, <a href="#/animations">animations</a>, <a href="#/visual">hand-drawn visual notes</a>, or <a href="#/quiz">one random question</a>.</p></section></div>';
     heroNext();
   }
 
@@ -386,6 +417,7 @@
     }).join('');
     $('#visCount').textContent = IDX.visuals.length;
     $('#scCount').textContent = Q.filter(function (q) { return q.sc; }).length;
+    $('#dfCount').textContent = Q.filter(function (q) { return q.df; }).length;
     $('#animCount').textContent = window.NotesAnim ? window.NotesAnim.list.length : '';
     updateCounts();
   }
@@ -426,6 +458,7 @@
       else if (parts[0] === 'tutorials') { setActive('tutorials'); viewTutorials(); }
       else if (parts[0] === 'revised') { setActive('revised'); viewRevised(); }
       else if (parts[0] === 'scenarios') { setActive('scenarios'); viewScenarios(); }
+      else if (parts[0] === 'differences') { setActive('differences'); viewDifferences(parts[1]); }
       else if (parts[0] === 'animations') { setActive('animations'); viewAnimations(parts[1]); }
       else if (parts[0] === 'quiz') { setActive(''); viewQuiz(parts[1] || ''); }
       else if (window.NotesPrep && window.NotesPrep.view(parts)) setActive(parts[0]);
@@ -471,6 +504,8 @@
     if (head) { toggleCard(head.parentNode); return; }
     var chip = t.closest('[data-filter]');
     if (chip) { state.filter = chip.dataset.filter; route(); return; }
+    var ver = t.closest('[data-version]');
+    if (ver) { state.version = +ver.dataset.version; var sy = window.scrollY; route(); window.scrollTo(0, sy); return; }
     var lv = t.closest('[data-level]');
     if (lv) {
       var l = lv.dataset.level;

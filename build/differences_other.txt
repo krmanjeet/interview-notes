@@ -1,0 +1,1224 @@
+# Comparison tables, second part: databases, REST, security, messaging, microservices, AWS, DevOps, testing, frontend, DSA.
+# Same format as differences_java.txt.
+
+@database
+? DELETE vs TRUNCATE vs DROP
+| Point | DELETE | TRUNCATE | DROP |
+| Removes | Chosen rows | All rows | The table itself |
+| WHERE | Yes | No | No |
+| Kind | DML | DDL | DDL |
+| Row triggers | Run | Do not run | Do not run |
+| Speed on a big table | Slow, logged row by row | Fast | Fast |
+| Roll back | Yes | PostgreSQL and SQL Server yes; MySQL and Oracle no | PostgreSQL and SQL Server yes; MySQL and Oracle no |
+| Identity counter | Continues | Resets in MySQL and SQL Server; PostgreSQL needs RESTART IDENTITY | Gone |
+> DELETE for some rows, TRUNCATE to empty a table quickly, DROP to remove the table and its structure.
+
+? WHERE vs HAVING
+= WHERE versus HAVING?
+| Point | WHERE | HAVING |
+| Filters | Rows, before grouping | Groups, after GROUP BY |
+| Aggregates such as COUNT | Not allowed | Allowed |
+| Can use an index | Yes | Usually not |
+| Example | WHERE status = 'PAID' | HAVING COUNT(*) > 5 |
+> Filter as early as possible in WHERE and keep HAVING for conditions on aggregates.
+
+? INNER vs LEFT vs RIGHT vs FULL vs CROSS JOIN
+= INNER JOIN versus LEFT JOIN?
+| Join | Rows returned | No match |
+| INNER JOIN | Only rows that match on both sides | Dropped |
+| LEFT JOIN | All rows from the left table | Right columns are NULL |
+| RIGHT JOIN | All rows from the right table | Left columns are NULL |
+| FULL OUTER JOIN | All rows from both tables | NULL on the missing side. MySQL does not have it |
+| CROSS JOIN | Every combination | Has no condition |
+| Self join | A table joined to itself | Depends on the join used |
+> A condition on the right table in WHERE turns a LEFT JOIN into an INNER JOIN, so I put that condition in ON.
+
+? UNION vs UNION ALL
+= UNION versus UNION ALL?
+| Point | UNION | UNION ALL |
+| Duplicates | Removed | Kept |
+| Speed | Slower, must compare rows | Faster |
+| Columns | Same number and matching types | Same number and matching types |
+> UNION ALL unless I really need duplicates removed.
+
+? EXISTS vs IN vs JOIN
+= EXISTS versus IN?
+| Point | EXISTS | IN | JOIN |
+| Checks | Is there at least one row | Is the value in the list | Combines columns |
+| Repeats rows | No | No | Yes, if several rows match |
+| NULL trap | NOT EXISTS is safe | NOT IN returns nothing if the list has a NULL | None |
+| Use it for | Correlated checks | Short lists | When you need columns from both |
+> Modern optimizers often run EXISTS and IN the same way. For the negative case I always use NOT EXISTS.
+
+? ROW_NUMBER vs RANK vs DENSE_RANK
+= ROW NUMBER versus RANK versus DENSE RANK?
+= Compare Rank Functions
+| Salary | ROW_NUMBER | RANK | DENSE_RANK |
+| 900 | 1 | 1 | 1 |
+| 800 | 2 | 2 | 2 |
+| 800 | 3 | 2 | 2 |
+| 700 | 4 | 4 | 3 |
+| Ties | Different numbers | Same number, then a gap | Same number, no gap |
+> DENSE_RANK for the Nth highest salary, ROW_NUMBER to keep one row per group.
+
+? Primary key vs unique key vs foreign key
+= Primary key versus unique key?
+| Point | Primary key | Unique key | Foreign key |
+| Purpose | Identifies a row | Stops duplicates | Links to another table |
+| How many per table | One | Many | Many |
+| NULL | Not allowed | Allowed, the number depends on the database | Allowed |
+| Index | Created automatically | Created automatically | Created by MySQL, not by PostgreSQL or Oracle |
+> A table has one primary key and can have many unique keys. I index foreign keys myself in PostgreSQL.
+
+? Clustered vs non-clustered index
+| Point | Clustered | Non-clustered |
+| Leaf level holds | The table rows | Key plus a pointer to the row |
+| How many per table | One | Many |
+| Good for | Ranges and reading by primary key | Other search columns |
+| Extra lookup | No | Yes, unless it is a covering index |
+| Example | MySQL InnoDB primary key | Any secondary index |
+> A clustered index is the table in key order. PostgreSQL has no permanently clustered table, all its indexes are separate.
+
+? Index seek vs index scan vs table scan
+= Index seek versus scan?
+| Point | Index seek | Index scan | Table scan |
+| Reads | Only the matching part | The whole index | The whole table |
+| Good when | Few rows match | The index covers the query | Small table, or most rows match |
+| Common cause of a scan | Not applicable | A function on the column, or a leading % in LIKE | No useful index |
+> A scan is not always bad. If a query returns most of the table, a scan is the cheaper plan.
+
+? View vs materialized view
+= View versus materialized view?
+| Point | View | Materialized view |
+| Stores data | No, only the query | Yes |
+| Fresh | Always | Until the last refresh |
+| Read speed | Same as the query | Fast |
+| Can be indexed | No | Yes |
+> A view is a saved query, a materialized view is a saved result that needs refreshing.
+
+? Stored procedure vs function
+= Procedure versus function?
+| Point | Procedure | Function |
+| Called with | CALL or EXEC | Inside a query |
+| Returns | Nothing, or output parameters | A value or a table |
+| Transaction control | Usually possible | Usually not |
+| Use it for | A process with several steps | A calculation |
+> A function gives a value inside SQL, a procedure carries out a job.
+
+? CTE vs subquery vs temporary table
+| Point | CTE (WITH) | Subquery | Temporary table |
+| Lives for | One statement | One place in a statement | The session or transaction |
+| Can be used several times | Yes, in the same statement | No | Yes, in many statements |
+| Recursive | Yes | No | No |
+| Can have an index | No | No | Yes |
+| Use it for | Readable steps, trees | A small check | Large results used again |
+> CTE for clarity and hierarchies, a temporary table when a big result is reused.
+
+? CHAR vs VARCHAR vs TEXT
+| Point | CHAR(n) | VARCHAR(n) | TEXT |
+| Length | Fixed, filled with spaces | Up to n | Very long |
+| Storage | Always n | Actual length plus a little | Actual length |
+| Use it for | Fixed codes such as a currency | Names, emails | Descriptions |
+> VARCHAR for nearly everything, CHAR only for codes with a fixed length.
+
+? SQL vs NoSQL
+= SQL versus NoSQL?
+| Point | SQL | NoSQL |
+| Data model | Tables with relations | Document, key-value, wide column, graph |
+| Schema | Fixed, checked on write | Flexible |
+| Joins | Yes | Usually no, data is copied together |
+| Transactions | Strong across tables | Varies, often per document or key |
+| Growing | Bigger server, replicas, sharding with more work | Sharding is built in |
+| Examples | PostgreSQL, MySQL, Oracle | MongoDB, DynamoDB, Cassandra, Redis |
+> I start with SQL when relations and transactions matter, such as payments, and choose NoSQL for a known access pattern at large scale.
+
+? ACID vs BASE
+| Point | ACID | BASE |
+| Stands for | Atomicity, Consistency, Isolation, Durability | Basically Available, Soft state, Eventually consistent |
+| Priority | Correct at once | Available and scalable |
+| Example | Bank transfer | Like counter, product feed |
+> ACID for money, BASE where a short delay in consistency does no harm.
+
+? Isolation levels compared
+= Read committed versus repeatable read?
+| Level | Dirty read | Non-repeatable read | Phantom read |
+| Read uncommitted | Possible | Possible | Possible |
+| Read committed | No | Possible | Possible |
+| Repeatable read | No | No | Possible by the standard; PostgreSQL prevents it, InnoDB mostly |
+| Serializable | No | No | No |
+> PostgreSQL, Oracle and SQL Server use read committed by default, MySQL InnoDB uses repeatable read. A higher level costs more waiting or more retries.
+
+? Partitioning vs sharding vs replication
+= Partitioning versus sharding?
+| Point | Partitioning | Sharding | Replication |
+| Splits data | Inside one database | Across several servers | No, it copies it |
+| Helps | Big tables, removing old data | Write load and size | Read load and availability |
+| Cross queries | Easy | Hard | Easy |
+| Main risk | Wrong partition key | Hot shard, resharding | Replication lag |
+> Partition first, add read replicas for reads, and shard only when one primary server cannot handle the writes.
+
+? Normalization vs denormalization
+| Point | Normalized | Denormalized |
+| Duplicate data | Little | On purpose |
+| Writes | Simple, one place | Several places to update |
+| Reads | More joins | Fewer joins, faster |
+| Used for | Transactions (OLTP) | Reports, read models |
+> I normalize first and denormalize one measured slow query at a time.
+
+? OLTP vs OLAP
+| Point | OLTP | OLAP |
+| Work | Many small reads and writes | Few, large analytical queries |
+| Storage | By row | By column |
+| Example | Placing an order | Sales by region for a year |
+| Systems | PostgreSQL, MySQL | Redshift, BigQuery, ClickHouse |
+> Keep heavy reports off the transactional database, using a replica or a warehouse.
+
+? Statement vs PreparedStatement vs CallableStatement
+= Difference between statement and prepared statement?
+| Point | Statement | PreparedStatement | CallableStatement |
+| Parameters | Joined as text | ? placeholders | ? in and out |
+| SQL injection | At risk | Safe for bound values | Safe for bound values |
+| Repeated runs | Parsed each time | Plan can be reused | Plan can be reused |
+| Use it for | Fixed DDL | Almost everything | Stored procedures |
+> Always PreparedStatement for user input. Table and column names cannot be bound, so those need an allowed list.
+
+? Optimistic vs pessimistic locking
+| Point | Optimistic | Pessimistic |
+| How | Version column checked on update | SELECT ... FOR UPDATE |
+| Others wait | No | Yes |
+| On conflict | OptimisticLockException, retry | Waits, may time out or deadlock |
+| Good when | Conflicts are rare | Conflicts are common, such as the last seat |
+> Optimistic by default with @Version, pessimistic for short, highly contested updates.
+
+? Polling vs change data capture (CDC)
+= Polling vs CDC?
+| Point | Polling | CDC (for example Debezium) |
+| Reads | The table, every few seconds | The database log |
+| Delay | The polling interval | Very short |
+| Load on the database | Repeated queries | Small |
+| Sees deletes and steps in between | Not easily | Yes |
+| Setup | Simple | More to operate |
+> Polling an outbox table is fine to start. CDC when I need low delay or cannot change the application.
+
+? Surrogate key vs natural key
+= Natural versus surrogate key?
+| Point | Surrogate (id, UUID) | Natural (email, ISBN) |
+| Meaning | None | Real business value |
+| Can change | Never | Sometimes |
+| Size | Small number, or 16 bytes | Often larger |
+| Stops duplicates by itself | No, add a unique constraint | Yes |
+> A surrogate primary key plus a unique constraint on the natural key gives both benefits.
+
+? Cursor vs offset pagination
+= Cursor versus pagination?
+| Point | Offset (LIMIT 20 OFFSET 10000) | Cursor / keyset (WHERE id > last) |
+| Deep pages | Slow, skips all earlier rows | Always fast |
+| New rows while paging | Repeats or misses rows | Stable |
+| Jump to page 50 | Yes | No |
+| Needs | Nothing | A unique, indexed sort order |
+> Offset for small admin tables, cursor for feeds and public APIs.
+
+@rest-api
+? PUT vs PATCH vs POST
+= What is PUT versus PATCH in REST?
+= Difference between Put and Patch?
+= What is the difference between PUT and POST when updating a resource?
+| Point | POST | PUT | PATCH |
+| Meaning | Create or process | Replace the whole resource | Change some fields |
+| Idempotent | No | Yes | Not guaranteed |
+| URL | Collection: /orders | One item: /orders/5 | One item: /orders/5 |
+| Missing fields | Not applicable | Treated as removed | Left as they are |
+| Usual status | 201 with Location | 200, 201 or 204 | 200 or 204 |
+> POST creates, PUT replaces and can be repeated safely, PATCH changes part. For a safe retry of POST I use an idempotency key.
+
+? GET vs POST
+= Difference between GET vs POST?
+| Point | GET | POST |
+| Purpose | Read | Create or process |
+| Data | In the URL | In the body |
+| Safe and idempotent | Yes | No |
+| Cached | Yes | Normally not |
+| Browser history | Contains the parameters | Does not contain the body |
+> GET must not change anything. Sensitive data never goes in a URL, because URLs end up in logs. Only HTTPS protects a POST body.
+
+? @RequestParam vs @PathVariable vs @RequestBody
+= What is @RequestParam versus @PathVariable?
+| Point | @PathVariable | @RequestParam | @RequestBody |
+| Reads from | /users/{id} | ?page=2&sort=name | The JSON body |
+| Use it for | Which resource | Filter, sort, page | Data to create or change |
+| Optional | Rarely | Yes, required=false or defaultValue | Can be |
+> The path identifies, the query filters, the body carries the data.
+
+? SOAP vs REST vs GraphQL vs gRPC
+= SOAP vs Rest Difference?
+| Point | SOAP | REST | GraphQL | gRPC |
+| Format | XML | Usually JSON | JSON | Protobuf, binary |
+| Contract | WSDL | OpenAPI, optional | Schema | .proto file |
+| Endpoints | One | One per resource | One | Methods |
+| Transport | HTTP, others | HTTP | HTTP | HTTP/2 |
+| Strength | Formal security standards | Simple, cacheable | Client chooses the fields | Fast, streaming |
+| Fits | Banks, older systems | Public APIs | Many different screens | Internal services |
+> REST for public APIs, gRPC between internal services, GraphQL when clients need very different data, SOAP when the other side requires it.
+
+? 401 vs 403 vs 404
+= What is HTTP 401 versus 403?
+= 401 versus 403?
+= How do you handle 401 versus 403?
+| Point | 401 Unauthorized | 403 Forbidden | 404 Not Found |
+| Meaning | We do not know who you are | We know you, but you may not do this | No such resource |
+| Fix | Log in, or refresh the token | Ask for permission | Correct the URL |
+| Extra | Sends WWW-Authenticate | None | Sometimes used to hide a forbidden resource |
+> 401 is authentication, 403 is authorization.
+
+? 502 vs 503 vs 504
+= What is the difference between 502, 503, and 504?
+| Point | 502 Bad Gateway | 503 Service Unavailable | 504 Gateway Timeout |
+| Meaning | Invalid answer from the server behind the proxy | Cannot take requests now | No answer in time |
+| Usual cause | Application crashed or closed the connection | Overload, maintenance, no healthy instance | Slow query or slow dependency |
+| First check | Application logs, port | Health checks, capacity, Retry-After | Timeouts, slow traces |
+> 502 is a wrong answer, 503 is not now, 504 is too late.
+
+? HTTP vs HTTPS
+| Point | HTTP | HTTPS |
+| Encryption | None | TLS |
+| Port | 80 | 443 |
+| Certificate | No | Yes |
+| Protects against | Nothing | Reading, changing, and fake servers |
+> HTTPS is HTTP inside TLS. It protects data on the way, not on the server.
+
+? HTTP/1.1 vs HTTP/2 vs HTTP/3
+| Point | HTTP/1.1 | HTTP/2 | HTTP/3 |
+| Transport | TCP | TCP | QUIC, over UDP |
+| Requests on one connection | One after another | Many at once | Many at once |
+| Lost packet | Blocks the connection | Blocks all streams | Blocks only its stream |
+| Headers | Text | Compressed, binary | Compressed, binary |
+> HTTP/2 lets requests share a connection, HTTP/3 removes the waiting that TCP causes after packet loss.
+
+? WebSocket vs server-sent events vs polling
+| Point | Polling | Long polling | SSE | WebSocket |
+| Direction | Client asks | Client asks, server waits | Server to client | Both ways |
+| Delay | The interval | Low | Low | Lowest |
+| Reconnects itself | Not applicable | You write it | Yes | You write it |
+| Example | Report status | Simple chat | Live prices, AI answers | Chat, games |
+> SSE when only the server sends, WebSocket when both sides send.
+
+? Idempotent vs safe methods
+= What is the difference between Safe and Idempotent HTTP methods?
+| Method | Safe (does not change data) | Idempotent (repeating changes nothing more) |
+| GET, HEAD, OPTIONS | Yes | Yes |
+| PUT | No | Yes |
+| DELETE | No | Yes |
+| POST | No | No |
+| PATCH | No | Not guaranteed |
+> Every safe method is idempotent, but not the other way round. Idempotent methods can be retried after a timeout.
+
+? URI vs URL vs URN
+| Point | URI | URL | URN |
+| Identifies by | Name or location | Location | Name |
+| Example | Both of the others | https://example.com/users/1 | urn:isbn:9780134685991 |
+> Every URL is a URI, but not every URI tells you where to find the thing.
+
+@security
+? Authentication vs authorization
+= Authentication versus authorization
+| Point | Authentication | Authorization |
+| Question | Who are you? | What may you do? |
+| Happens | First | After it |
+| Uses | Password, one-time code, token | Roles, scopes, ownership |
+| Fails with | 401 | 403 |
+| Spring | AuthenticationManager | @PreAuthorize, authorizeHttpRequests |
+> Login proves identity, authorization checks each action. Checking that the user owns the record is the part most often forgotten.
+
+? Session vs JWT
+| Point | Server session | JWT |
+| State | On the server or in Redis | Inside the signed token |
+| Sent as | Cookie with an id | Authorization header, or a cookie |
+| Log out at once | Easy | Hard, needs short life or a block list |
+| Scaling | Shared store needed | No lookup needed |
+| Main risk | CSRF | Stolen token |
+> Sessions are simple and easy to cancel. A JWT suits calls between services, with a short life and a refresh token. A JWT is signed, not encrypted.
+
+? OAuth 2.0 vs OpenID Connect vs SAML
+= OAuth 2.0 versus JWT?
+= OAuth 1 versus OAuth 2
+| Point | OAuth 2.0 | OpenID Connect | SAML 2.0 | JWT |
+| Purpose | Permission to use an API | Login, on top of OAuth 2.0 | Company single sign-on | Only a token format |
+| Gives | Access token | ID token and access token | XML assertion | Not applicable |
+| Format | Any | JWT | XML | JSON, signed |
+> OAuth is about access and OIDC is about identity. JWT is only a format that both can use. OAuth 1 signed every request, OAuth 2 relies on HTTPS and bearer tokens.
+
+? Encoding vs encryption vs hashing
+| Point | Encoding | Encryption | Hashing |
+| Purpose | Change the format | Keep secret | Check or store safely |
+| Can be reversed | Yes, by anyone | Yes, with the key | No |
+| Needs a key | No | Yes | No (HMAC does) |
+| Examples | Base64, URL encoding | AES, RSA | SHA-256, bcrypt |
+> Base64 is not security. Passwords are hashed with a slow, salted function such as bcrypt or Argon2, never encrypted.
+
+? Symmetric vs asymmetric encryption
+| Point | Symmetric | Asymmetric |
+| Keys | One shared key | Public and private key |
+| Speed | Fast | Slow |
+| Problem | Sharing the key safely | Cost |
+| Examples | AES | RSA, elliptic curve |
+| In TLS | Encrypts the data | Proves identity and agrees on the key |
+> TLS uses both: asymmetric to agree on a key, symmetric for the data.
+
+? CSRF vs XSS vs CORS
+| Point | CSRF | XSS | CORS |
+| What it is | Attack that uses your login cookie | Attack that runs a script in your page | A browser rule, not an attack |
+| Cause | Browser sends cookies automatically | User input shown without escaping | A page calls another origin |
+| Answer | CSRF token, SameSite cookies | Escaping, Content-Security-Policy | Allow exact origins |
+> CORS does not protect the server. It only decides which web pages may read the answer.
+
+? localStorage vs sessionStorage vs cookies
+= LocalStorage versus sessionStorage versus cookies?
+| Point | localStorage | sessionStorage | Cookie |
+| Lives | Until deleted | Until the tab closes | Until its expiry date |
+| Size | About 5 MB | About 5 MB | About 4 KB |
+| Sent to the server | No | No | Yes, every matching request |
+| JavaScript can read it | Yes | Yes | Not if HttpOnly |
+> For login I prefer an HttpOnly, Secure, SameSite cookie, because a script cannot read it.
+
+@messaging
+? Kafka vs RabbitMQ vs SQS
+| Point | Kafka | RabbitMQ | Amazon SQS |
+| Model | Log that is kept | Queue with routing | Managed queue |
+| After reading | Stays until retention ends | Deleted after acknowledge | Deleted by the consumer |
+| Read again | Yes, move the offset | Not with normal queues | No |
+| Order | Inside a partition | Inside a queue with one consumer | Only in FIFO queues, per group |
+| Speed | Very high | High | High, no servers to run |
+| Best for | Event streams, many readers | Tasks, complex routing | Simple jobs on AWS |
+> Kafka for events that several systems read again, RabbitMQ for work queues with routing, SQS when I want no servers to manage.
+
+? Queue vs topic (publish-subscribe)
+| Point | Queue | Topic |
+| A message goes to | One consumer | Every subscriber |
+| Purpose | Share work | Tell everyone |
+| Kafka | Consumers in the same group | Consumers in different groups |
+| AWS | SQS | SNS |
+> Same group behaves like a queue, different groups behave like publish-subscribe.
+
+? At-most-once vs at-least-once vs exactly-once
+= Idempotency vs exactly-once in Kafka?
+| Point | At most once | At least once | Exactly once |
+| Message lost | Possible | No | No |
+| Message repeated | No | Possible | No, inside Kafka |
+| How | Commit before processing | Commit after processing | Transactions and idempotent producer |
+| Use it for | Metrics | Most systems | Kafka to Kafka processing |
+> At least once with an idempotent consumer is the practical choice, because Kafka transactions do not cover my database or an email.
+
+? Kafka partition vs consumer group vs replica
+| Point | Partition | Replica | Consumer group |
+| Purpose | Split a topic to scale | Copy for safety | Share partitions among consumers |
+| Limits | Order only inside one | Number of brokers | Extra consumers stay idle |
+| Where | Broker | Other brokers | Client side |
+> Partitions give speed, replicas give safety, and the group decides who reads what.
+
+? ZooKeeper vs KRaft
+= What is ZooKeeper vs KRaft in Kafka?
+| Point | ZooKeeper | KRaft |
+| Cluster information stored in | A separate system | Kafka's own Raft log |
+| Systems to run | Two | One |
+| Controller change | Slower | Faster |
+| Today | Removed in Kafka 4.0 | The only mode in Kafka 4.0 |
+> New clusters use KRaft. From Kafka 4.0 there is no ZooKeeper mode at all.
+
+? Instant vs LocalDateTime vs ZonedDateTime
+= Instant versus LocalDateTime?
+| Point | Instant | LocalDateTime | ZonedDateTime |
+| Time zone | UTC point in time | None | Has one |
+| Is an exact moment | Yes | No | Yes |
+| Use it for | Events, database timestamps | A birthday, opening hours | Showing to a user, meetings |
+> I store Instant and convert to the user's zone only for display.
+
+@microservices
+? Monolith vs microservices vs modular monolith
+| Point | Monolith | Modular monolith | Microservices |
+| Deploy | One unit | One unit, clear modules | Each service alone |
+| Data | One database | One database, separate schemas | One per service |
+| Transactions | Simple | Simple | Saga, outbox |
+| Scaling | Everything together | Everything together | Per service |
+| Cost to operate | Low | Low | High |
+| Fits | Small team, new product | Growing team | Many teams, different load |
+> I start with a modular monolith and split a module out when a team or its load needs it.
+
+? Orchestration vs choreography (saga)
+| Point | Orchestration | Choreography |
+| Who decides | One coordinator | Each service reacts to events |
+| See the whole flow | Easy, in one place | Hard, spread over services |
+| Coupling | Services depend on the coordinator | Services depend on events |
+| Good for | Many steps | Two to four simple steps |
+> Choreography for short flows, orchestration once I need to see and control the state.
+
+? API gateway vs load balancer vs reverse proxy
+| Point | Load balancer | Reverse proxy | API gateway |
+| Main job | Spread traffic | Stand in front of servers | Manage APIs |
+| Routes by | Connection or path | Path and host | API, version, user |
+| Adds | Health checks | TLS, caching, compression | Authentication, rate limits, transformation |
+| Examples | AWS NLB, ALB | Nginx | Spring Cloud Gateway, Kong |
+> They overlap. A gateway is a reverse proxy that understands APIs, and it often stands behind a load balancer.
+
+? API gateway vs service mesh
+| Point | API gateway | Service mesh |
+| Traffic | From outside in | Between services |
+| Runs | At the edge | Next to each service |
+| Gives | Login, rate limits, routing | Mutual TLS, retries, traffic numbers |
+| Examples | Kong, AWS API Gateway | Istio, Linkerd |
+> The gateway guards the front door, the mesh looks after the hallways.
+
+? Circuit breaker vs retry vs timeout vs bulkhead
+= Retry versus circuit breaker?
+| Point | Timeout | Retry | Circuit breaker | Bulkhead |
+| Protects against | Waiting forever | Short glitches | A service that stays down | One dependency using everything |
+| Does | Gives up after a limit | Tries again with a growing wait | Stops calling for a while | Limits calls at the same time |
+| Danger | Too long or too short | Retry storm, repeated payment | Opens too early | Rejects under load |
+> I always set a timeout first, retry only idempotent calls, and put a breaker around the dependency.
+
+? CQRS vs event sourcing
+= CQRS versus Event Sourcing?
+| Point | CQRS | Event sourcing |
+| Idea | Separate models for reading and writing | Store every change as an event |
+| Stored | Current state, maybe twice | The events, state is worked out from them |
+| History | Not by itself | Complete |
+| Needs the other | No | Usually used with CQRS |
+> They are separate ideas. CQRS solves different read and write needs, event sourcing gives a full history.
+
+? Synchronous vs asynchronous communication
+= Explain the difference between synchronous and asynchronous
+| Point | Synchronous (REST, gRPC) | Asynchronous (Kafka, SQS) |
+| Caller waits | Yes | No |
+| Both must be up | Yes | No |
+| Consistency | At once | Later |
+| Finding errors | Easier | Needs correlation ids |
+| Use it for | Reads, answers needed now | Events, long work, peaks |
+> If the user needs the answer now, synchronous. Otherwise an event, so that one slow service does not stop the others.
+
+? Outbox vs saga
+= Outbox vs Saga?
+| Point | Outbox | Saga |
+| Solves | Saving data and sending an event together | A business process across services |
+| Scope | One service | Several services |
+| Rolls back | Not needed | Compensating steps |
+| Used together | Yes, each saga step sends its event through an outbox | Yes |
+> The outbox makes one step reliable, the saga joins the steps.
+
+? 2PC vs saga
+| Point | Two-phase commit | Saga |
+| Consistency | Strong | Eventual |
+| Locks | Held until all agree | Only in each local transaction |
+| If a service is down | Everyone waits | Compensate or retry |
+| Fits | Few databases, short work | Microservices |
+> 2PC blocks and needs support from every system, so microservices normally use a saga.
+
+? DTO vs entity vs value object
+= Entity versus value object in schema design?
+| Point | Entity | Value object | DTO |
+| Identity | Has an id | Compared by its values | None |
+| Can change | Yes | No | Usually not |
+| Purpose | Business data that lives on | A concept such as Money | Carry data across a boundary |
+> I never return entities from an API. A DTO keeps the contract stable and avoids lazy loading during JSON writing.
+
+? CAP theorem: CP vs AP
+| Point | CP | AP |
+| During a network split | Refuses some requests | Answers, maybe with old data |
+| Keeps | Consistency | Availability |
+| Fits | Balance, stock, locks | Feeds, likes, shopping cart |
+| Examples | ZooKeeper, etcd | Cassandra, DynamoDB with eventual reads |
+> A network split will happen, so the real choice is what to give up during it. Many databases let me choose per request.
+
+@system-design
+? Horizontal vs vertical scaling
+| Point | Horizontal (scale out) | Vertical (scale up) |
+| Do | Add more servers | Make the server bigger |
+| Limit | Very high | The largest machine |
+| One server fails | Others continue | Everything stops |
+| Needs | Stateless services, load balancer | Usually no code change |
+> Vertical is the quick fix, horizontal is the long-term answer for application servers.
+
+? Latency vs throughput vs bandwidth
+| Point | Latency | Throughput | Bandwidth |
+| Measures | Time for one request | Requests per second | Largest possible data rate |
+| Unit | Milliseconds, p95 and p99 | Requests per second | Mbit/s |
+| Improve with | Cache, fewer calls, nearer servers | More workers, batching | Bigger network link |
+> Batching often raises throughput and also latency, so I ask which one matters.
+
+? Cache-aside vs read-through vs write-through vs write-behind
+| Point | Cache-aside | Read-through | Write-through | Write-behind |
+| Who fills it | The application | The cache | The cache, on each write | The cache |
+| Database is written | By the application | Not applicable | At the same time | Later, in groups |
+| Risk | Old data after a write | Slow first read | Slower writes | Lost data if the cache fails |
+> Cache-aside with an expiry time and deletion after a write is the usual choice.
+
+? Redis vs Memcached vs local cache
+| Point | Redis | Memcached | Local (Caffeine) |
+| Where | Network | Network | In your JVM |
+| Data types | Strings, hashes, sorted sets, streams | Strings | Java objects |
+| Saved to disk | Optional | No | No |
+| Shared by instances | Yes | Yes | No |
+| Speed | About a millisecond | About a millisecond | Nanoseconds |
+> Redis for shared data, Caffeine for small, very busy data that may be slightly old.
+
+? Strong vs eventual consistency
+| Point | Strong | Eventual |
+| Read after a write | Always the new value | Maybe the old value for a while |
+| Speed and availability | Lower | Higher |
+| Fits | Money, stock | Feeds, counters |
+> I ask what happens if a user sees old data for two seconds. If nothing bad, eventual is enough.
+
+? Stateless vs stateful service
+| Point | Stateless | Stateful |
+| Keeps data between requests | No, it is in a database or Redis | Yes, in memory or on disk |
+| Scale | Add instances | Needs data movement or sticky sessions |
+| Restart | Harmless | Careful |
+| Kubernetes | Deployment | StatefulSet |
+> I keep application servers stateless, so any server can answer any request.
+
+? Forward proxy vs reverse proxy
+| Point | Forward proxy | Reverse proxy |
+| Stands in front of | Clients | Servers |
+| Hides | The client | The servers |
+| Use | Company internet filter | TLS, caching, load balancing |
+| Example | Squid | Nginx |
+> A forward proxy acts for the client, a reverse proxy acts for the server.
+
+? TCP vs UDP
+| Point | TCP | UDP |
+| Connection | Yes, three-way handshake | No |
+| Delivery and order | Guaranteed | Not guaranteed |
+| Speed | More overhead | Less overhead |
+| Use | Web, databases, email | Video calls, games, DNS |
+> TCP when every byte matters, UDP when being late is worse than being lost.
+
+? SLA vs SLO vs SLI
+= Difference between SLA and SLO?
+| Point | SLI | SLO | SLA |
+| What it is | A measurement | Our target | A promise to the customer |
+| Example | 99.95% of requests succeeded | 99.9% each month | 99.5%, or money back |
+| If missed | Look into it | Error budget is used up, slow down releases | Penalty |
+> Indicator, objective, agreement. The SLO is stricter than the SLA so that we notice first.
+
+? High availability vs disaster recovery
+= High availability versus disaster recovery?
+= RPO versus RTO?
+| Point | High availability | Disaster recovery |
+| Handles | One server or zone failing | Losing a region or the data |
+| Switches | Automatically, in seconds | By a plan, minutes or hours |
+| Measured by | Uptime | RTO (time to be back) and RPO (data you may lose) |
+| Uses | Several zones, replicas | Backups, second region |
+> Replicas are not backups: a wrong DELETE is copied to every replica.
+
+@design-patterns
+? Factory vs abstract factory vs builder
+| Point | Factory method | Abstract factory | Builder |
+| Creates | One product | A family of related products | One complex object, step by step |
+| Hides | Which class | Which family | The many constructor arguments |
+| Example | NotificationFactory.create("SMS") | Dark and light screen parts | HttpRequest.newBuilder() |
+> Factory decides which object, builder decides how a complicated object is put together.
+
+? Adapter vs decorator vs proxy vs facade
+| Point | Adapter | Decorator | Proxy | Facade |
+| Purpose | Make interfaces fit | Add behaviour | Control access | Make a system simpler |
+| Interface | Changes it | Keeps it | Keeps it | New and simpler |
+| Java example | Arrays.asList, InputStreamReader | BufferedInputStream | Spring @Transactional | JdbcTemplate |
+> All four wrap something. The reason for wrapping is what separates them.
+
+? Strategy vs state vs template method
+= Strategy versus Template Method?
+| Point | Strategy | State | Template method |
+| Changes | The algorithm | Behaviour, as the state changes | Some steps of a fixed algorithm |
+| Uses | Composition | Composition | Inheritance |
+| Chosen by | The caller | The object itself | The subclass |
+| Example | Payment method, Comparator | Order: new, paid, shipped | HttpServlet.service() |
+> Strategy is swapped from outside, state changes itself, and template method fixes the order of the steps.
+
+? Strategy vs factory
+= Strategy versus Factory?
+| Point | Strategy | Factory |
+| Kind | Behavioural | Creational |
+| Answers | How is it done | Which object is made |
+| Together | A factory often returns the right strategy | Yes |
+> In Spring I inject a Map of strategies by bean name, which works as the factory.
+
+? Observer vs publish-subscribe
+| Point | Observer | Publish-subscribe |
+| Knows the listeners | Yes, keeps a list | No, a broker is between them |
+| Where | Inside one application | Across applications |
+| Timing | Often synchronous | Usually asynchronous |
+| Example | Spring ApplicationEvent listener | Kafka topic |
+> Publish-subscribe is the observer idea with a broker between the two sides.
+
+? Eager vs lazy singleton
+= Explain the difference between early and lazy initialization in Singleton.
+| Point | Eager | Double-checked locking | Holder class | Enum |
+| Created | When the class loads | On first use | On first use | When the enum loads |
+| Thread safe | Yes | Yes, only with volatile | Yes | Yes |
+| Safe from reflection and serialization | No | No | No | Yes |
+> The holder class is the simplest lazy version, enum is the safest. In Spring I just use a singleton bean.
+
+? SOLID vs DRY vs KISS vs YAGNI
+| Principle | Says | Broken when |
+| SOLID | Five rules for classes that are easy to change | One class does everything |
+| DRY | Each rule in one place | The same check is copied in three services |
+| KISS | Keep it simple | A pattern where an if is enough |
+| YAGNI | Do not build it before it is needed | Options nobody uses |
+> They can pull against each other. A little repetition is better than the wrong shared abstraction.
+
+@aws
+? S3 vs EBS vs EFS
+= S3 versus EBS versus EFS?
+| Point | S3 | EBS | EFS |
+| Kind | Objects | Block disk | Shared files (NFS) |
+| Used by | Anyone, over HTTPS | Normally one EC2 instance in one zone | Many instances, several zones |
+| Size | Unlimited | You choose it | Grows by itself |
+| Use it for | Images, backups, data lake | Databases, boot disk | Shared content |
+> Object, disk, shared folder.
+
+? SQS vs SNS vs EventBridge vs Kinesis
+= SNS versus SQS?
+= EventBridge versus Kinesis?
+| Point | SQS | SNS | EventBridge | Kinesis Data Streams |
+| Model | Queue, consumer pulls | Topic, pushes to all | Event bus with rules | Ordered stream |
+| Receivers | One | Many | Many, by pattern | Many |
+| Read again | No | No | Yes, with an archive | Yes, within retention |
+| Use it for | Jobs | Fan-out | Events between applications and AWS | High-volume data |
+> A common design is SNS to several SQS queues: each consumer gets its own copy and its own speed.
+
+? Standard vs FIFO SQS
+= Standard versus FIFO SQS?
+| Point | Standard | FIFO |
+| Order | Best effort | Exact, per message group |
+| Duplicates | Possible | Removed within 5 minutes |
+| Speed | Nearly unlimited | Limited, higher with high-throughput mode |
+| Queue name | Any | Ends in .fifo |
+> Standard with an idempotent consumer is enough for most work. FIFO when the order per customer matters.
+
+? Security group vs network ACL
+= Security group versus network ACL?
+| Point | Security group | Network ACL |
+| Works on | Instance (network interface) | Subnet |
+| Remembers connections | Yes, the answer is allowed | No, you allow both directions |
+| Rules | Allow only | Allow and deny, in number order |
+> Security groups for daily work, ACLs when I must block an address for a whole subnet.
+
+? ALB vs NLB vs API Gateway
+= ALB versus NLB?
+| Point | ALB | NLB | API Gateway |
+| Layer | 7, HTTP | 4, TCP and UDP | 7, managed APIs |
+| Routes by | Path, host, header | Port | API and method |
+| Fixed IP address | No | Yes | No |
+| Use it for | Web applications, microservices | Very high speed, non-HTTP | Serverless, API keys and quotas |
+> ALB for web traffic, NLB for raw speed or a fixed IP, API Gateway when I need API management.
+
+? EC2 vs ECS vs EKS vs Lambda
+= ECS versus EKS?
+| Point | EC2 | ECS | EKS | Lambda |
+| You manage | The server | Containers | Kubernetes work | Only code |
+| Longest run | No limit | No limit | No limit | 15 minutes |
+| Pay for | Time running | Tasks or servers | Cluster and nodes | Requests and time used |
+| Fits | Full control | Simple containers | Kubernetes knowledge, portability | Events, uneven traffic |
+> Lambda for short event work, ECS for most containers, EKS when the team already uses Kubernetes.
+
+? Fargate vs ECS on EC2
+= Fargate versus ECS on EC2?
+| Point | Fargate | ECS on EC2 |
+| Servers | None to manage | You patch and scale them |
+| Pay for | CPU and memory of each task | Whole instances |
+| GPU, special instances | Not supported | Yes |
+| Cheaper when | Load is small or uneven | Instances are well used |
+> I start on Fargate and move to EC2 when steady load makes it cheaper.
+
+? RDS Multi-AZ vs read replica
+= RDS Multi AZ versus read replica?
+| Point | Multi-AZ (one standby) | Read replica |
+| Purpose | Availability | Read speed |
+| Copying | Synchronous | Asynchronous |
+| Can be read | No, but a Multi-AZ cluster with two readers can | Yes |
+| Failover | Automatic | You promote it |
+> Multi-AZ keeps it alive, a replica makes reads faster. Production often has both.
+
+? RDS vs DynamoDB
+| Point | RDS | DynamoDB |
+| Model | Relational, SQL | Key-value and document |
+| Joins | Yes | No |
+| Scaling | Bigger instance, replicas | Automatic |
+| Design starts from | The data | The queries |
+> RDS when queries change, DynamoDB when I know the access pattern and need steady speed at any size.
+
+? IAM user vs role vs policy
+= IAM user versus role?
+= Identity policy versus resource policy?
+| Point | User | Role | Policy |
+| What it is | A fixed identity | An identity to take on | A document with permissions |
+| Credentials | Long-lived | Temporary | None |
+| Used by | People, best through single sign-on | Services, other accounts | Attached to users, roles or resources |
+> Applications use roles, never access keys in code. An identity policy says what I can do, a resource policy says who can use this resource.
+
+? Public vs private subnet
+= Public versus private subnet?
+= Internet gateway versus NAT gateway?
+| Point | Public subnet | Private subnet |
+| Route to | Internet gateway | NAT gateway, or nothing |
+| Reached from the internet | Yes, with a public IP | No |
+| Reaches the internet | Yes | Outgoing only, through NAT |
+| Place here | Load balancer, NAT gateway | Applications, databases |
+> The route table makes a subnet public. An internet gateway works both ways, a NAT gateway only outwards.
+
+? CloudWatch vs CloudTrail vs X-Ray
+= CloudWatch versus CloudTrail?
+| Point | CloudWatch | CloudTrail | X-Ray |
+| Shows | Metrics, logs, alarms | Who called which AWS API | The path of one request |
+| Answers | Is it healthy? | Who changed this? | Where is it slow? |
+> Health, audit, trace.
+
+? Secrets Manager vs Parameter Store vs KMS
+= KMS versus Secrets Manager?
+| Point | Secrets Manager | Parameter Store | KMS |
+| Stores | Secrets | Settings and secrets | Encryption keys |
+| Changes passwords automatically | Yes | No | Key rotation |
+| Price | Per secret | Standard is free | Per key and request |
+> KMS holds the key, Secrets Manager holds the secret and uses KMS to encrypt it.
+
+@devops
+? Docker image vs container
+= Image versus container?
+= What are Docker images and Docker containers? Explain the difference between them.
+| Point | Image | Container |
+| What it is | A read-only template | A running copy of it |
+| Like in Java | Class | Object |
+| Changes | Never, build a new one | Has a writable layer, lost when removed |
+| Made with | docker build | docker run |
+> One image, many containers. Data that must stay goes in a volume.
+
+? Container vs virtual machine
+= Container versus virtual machine?
+| Point | Container | Virtual machine |
+| Contains | Application and libraries | A complete operating system |
+| Kernel | Shared with the host | Its own |
+| Starts in | Seconds or less | Often a minute |
+| Size | Megabytes | Gigabytes |
+| Separation | Good | Stronger |
+> Containers share the host kernel, so they are small and fast. A VM is separated more strongly.
+
+? CMD vs ENTRYPOINT vs RUN
+= ENTRYPOINT versus CMD?
+| Point | RUN | CMD | ENTRYPOINT |
+| Runs | While building | When the container starts | When the container starts |
+| Replaced by docker run arguments | No | Yes | No, only with --entrypoint |
+| Use it for | Installing packages | Default arguments | The main program |
+> ENTRYPOINT for the program, CMD for its default arguments, both in the ["java","-jar"] form so that signals reach the process.
+
+? COPY vs ADD
+= COPY versus ADD?
+| Point | COPY | ADD |
+| Local files | Yes | Yes |
+| Unpacks local tar files | No | Yes |
+| Downloads a URL | No | Yes |
+> COPY, because it does only one clear thing.
+
+? Volume vs bind mount
+= Volume versus bind mount?
+| Point | Volume | Bind mount | tmpfs |
+| Stored | In a Docker area | A folder you choose on the host | In memory |
+| Works the same everywhere | Yes | Depends on the host path | Linux only |
+| Use it for | Database data | Source code while developing | Secrets, temporary files |
+> Volumes for data, bind mounts for development.
+
+? Docker Compose vs Kubernetes vs Docker Swarm
+= Explain the difference between Docker Swarm and Kubernetes. When would you choose one over the other?
+| Point | Compose | Swarm | Kubernetes |
+| Runs on | One machine | Several | Many |
+| Restarts and moves work | Restart only | Yes | Yes |
+| Automatic scaling | No | No | Yes |
+| Difficulty | Easy | Medium | High |
+| Use it for | Local development, tests | Small clusters | Production |
+> Compose on my laptop, Kubernetes in production.
+
+? Deployment vs StatefulSet vs DaemonSet
+| Point | Deployment | StatefulSet | DaemonSet |
+| Pods | Interchangeable | Fixed names: db-0, db-1 | One on each node |
+| Storage | Usually shared or none | Its own volume for each pod | Usually the node's |
+| Order | None | Starts and stops in order | None |
+| Use it for | APIs | Databases, Kafka | Log and metrics agents |
+> A Deployment for stateless services, a StatefulSet when each pod has its own identity and disk.
+
+? ClusterIP vs NodePort vs LoadBalancer vs Ingress
+| Point | ClusterIP | NodePort | LoadBalancer | Ingress |
+| Reached from | Inside the cluster | Node address and port | The internet | The internet, by host and path |
+| Layer | 4 | 4 | 4 | 7 |
+| Use it for | Service to service | Tests | One public service | Many services behind one address |
+> ClusterIP inside, one Ingress in front of everything outside.
+
+? Readiness vs liveness vs startup probe
+= What is the difference between readiness and liveness?
+| Point | Readiness | Liveness | Startup |
+| Question | Can it take traffic? | Is it stuck? | Has it finished starting? |
+| If it fails | Removed from the service | Restarted | Restarted, others wait until it passes |
+| Check | May include needed dependencies | Only the process itself | Same as liveness, more patient |
+> Never check the database in liveness: one database problem would restart every pod.
+
+? ConfigMap vs Secret
+| Point | ConfigMap | Secret |
+| For | Normal settings | Passwords, tokens, certificates |
+| Stored as | Plain text | Base64, which is not encryption |
+| Protect with | Not needed | Encryption at rest, access rules, an external store |
+> A Secret is not secret by itself. I turn on encryption at rest and limit who can read it.
+
+? Rolling vs blue-green vs canary deployment
+= Blue-green versus canary?
+= Blue green versus rolling deployment?
+| Point | Rolling | Blue-green | Canary |
+| How | Replace a few at a time | Two full environments, switch traffic | Small part of the users first |
+| Extra servers | Few | Double for a while | Few |
+| Going back | Slower | At once | Fast |
+| Two versions at once | Yes | Briefly | Yes |
+> Canary for risky changes with good metrics. In all three the database change must work with both versions.
+
+? Continuous integration vs delivery vs deployment
+| Point | Integration | Delivery | Deployment |
+| Automatic up to | Build and tests | Ready to release | Production |
+| Person approves | Not applicable | Yes | No |
+> CI proves the code works, delivery makes it ready, deployment releases it without a person.
+
+@git
+? git merge vs git rebase
+= Difference between merge vs rebase.
+= Merge vs rebase: when would you choose each?
+| Point | merge | rebase |
+| History | Kept, with a merge commit | Rewritten into a straight line |
+| Commit ids | Same | New |
+| Conflicts | Solved once | Maybe once for each commit |
+| Shared branches | Safe | Never |
+> Rebase my own branch before review, merge into shared branches.
+
+? git fetch vs git pull
+| Point | fetch | pull |
+| Downloads | Yes | Yes |
+| Changes your branch | No | Yes, merges or rebases |
+| Use it to | Look first | Update now |
+> pull is fetch plus merge.
+
+? git reset vs revert vs restore
+| Point | reset | revert | restore |
+| Does | Moves the branch back | Adds a commit that undoes another | Brings back files |
+| Rewrites history | Yes | No | No |
+| On a shared branch | No | Yes | Only local files |
+| Example | git reset --soft HEAD~1 | git revert abc123 | git restore App.java |
+> revert for anything already pushed, reset only for my local commits. --hard also throws away my changes.
+
+? git stash vs commit
+| Point | stash | commit |
+| Belongs to a branch | No | Yes |
+| Can be pushed | No | Yes |
+| Use it for | A short interruption | Real work |
+> stash for a few minutes, a commit on a branch for anything longer.
+
+? git cherry-pick vs merge
+| Point | cherry-pick | merge |
+| Takes | Chosen commits | The whole branch |
+| Commit id | New | Same |
+| Use it for | One fix for a release branch | Finishing a feature |
+> cherry-pick for one hotfix. Used too often, it leaves duplicate commits.
+
+@testing
+? Mock vs stub vs spy vs fake
+= Mock versus stub versus fake?
+= Explain the difference between a mock and a stub in Mockito.
+| Point | Stub | Mock | Spy | Fake |
+| What it is | Gives fixed answers | Checks which calls were made | A real object, partly changed | A simple working version |
+| Check | The result | The calls, with verify | Both | The result |
+| Example | when(repo.find(1)).thenReturn(user) | verify(mailer).send(any()) | spy(service) | In-memory repository |
+> A stub answers, a mock is checked, a spy is real, a fake works. I verify calls only when the call itself is the result.
+
+? Unit vs integration vs end-to-end test
+= Unit test versus integration test?
+| Point | Unit | Integration | End-to-end |
+| Tests | One class | Several parts, with a database | The whole system |
+| Speed | Milliseconds | Seconds | Minutes |
+| How many | Most | Some | Few |
+| Tools | JUnit, Mockito | @SpringBootTest, Testcontainers | Playwright, Selenium |
+> Many unit tests, enough integration tests for queries and wiring, and a few end-to-end tests for the main paths.
+
+? JUnit 4 vs JUnit 5
+= Differentiate between JUnit 4 and JUnit 5.
+| Point | JUnit 4 | JUnit 5 |
+| Java | 5 and later | 8 and later |
+| Before each, before all | @Before, @BeforeClass | @BeforeEach, @BeforeAll |
+| Skip a test | @Ignore | @Disabled |
+| Exceptions | @Test(expected = ...) | assertThrows |
+| Extending | @RunWith, @Rule | @ExtendWith |
+| Extra | None | @Nested, @ParameterizedTest, @DisplayName |
+> The common mistake is mixing both imports: a JUnit 4 @Test does not run on JUnit 5 without the vintage engine.
+
+? @Mock vs @MockitoBean vs @InjectMocks
+| Point | @Mock | @InjectMocks | @MockitoBean |
+| From | Mockito | Mockito | Spring |
+| Starts Spring | No | No | Yes |
+| Does | Makes a mock | Creates the class and puts mocks in it | Replaces a bean in the context |
+> @MockitoBean replaces @MockBean, which is deprecated since Spring Boot 3.4. For a pure unit test I do not need Spring at all.
+
+? @SpringBootTest vs @WebMvcTest vs @DataJpaTest
+| Point | @SpringBootTest | @WebMvcTest | @DataJpaTest |
+| Loads | Everything | Only the web layer | Only JPA |
+| Speed | Slow | Fast | Fast |
+| Use it for | Full flows | Controllers, validation, security | Queries, mappings |
+| Rolls back | Only with @Transactional | Not applicable | Yes |
+> Use the smallest part that proves the point.
+
+? assertEquals vs assertSame
+= What is the difference between `assertEquals` and `assertSame` in JUnit?
+| Point | assertEquals | assertSame |
+| Compares with | equals() | == |
+| Passes for two equal objects | Yes | No |
+> assertSame only when it must be the very same object, for example a singleton.
+
+@frontend
+? var vs let vs const
+| Point | var | let | const |
+| Scope | Function | Block | Block |
+| Before its line | undefined | Error | Error |
+| Declare again | Yes | No | No |
+| New value | Yes | Yes | No, but the object inside can change |
+> const by default, let when it changes, never var.
+
+? == vs === in JavaScript
+= Double equality versus triple equality?
+| Point | == | === |
+| Converts types | Yes | No |
+| 0 and "" | true | false |
+| null and undefined | true | false |
+| NaN and NaN | false | false |
+> Always ===, except value == null, which checks null and undefined together.
+
+? null vs undefined
+| Point | null | undefined |
+| Meaning | Empty on purpose | Never given a value |
+| typeof | "object", an old mistake | "undefined" |
+| As a number | 0 | NaN |
+| In JSON | Kept | Left out |
+> null is set by me, undefined is set by the language.
+
+? Arrow function vs normal function
+| Point | Arrow | Normal |
+| this | From the surrounding code | From how it is called |
+| arguments | No | Yes |
+| With new | Error | Works |
+| Moved to the top (hoisted) | No | Yes, for declarations |
+> Arrow for callbacks, normal for object methods that need this.
+
+? call vs apply vs bind
+| Point | call | apply | bind |
+| Runs now | Yes | Yes | No, returns a new function |
+| Arguments | One by one | As an array | One by one |
+> All three set this. bind keeps it for later.
+
+? Debounce vs throttle
+| Point | Debounce | Throttle |
+| Runs | After the events stop | At most once per interval |
+| Use it for | Search box | Scroll, resize |
+> Debounce waits for silence, throttle keeps a steady rhythm.
+
+? Event bubbling vs capturing
+| Point | Bubbling | Capturing |
+| Direction | From the element up | From the top down |
+| Default | Yes | No, needs { capture: true } |
+| Stop | stopPropagation() | stopPropagation() |
+> Bubbling makes event delegation possible: one listener on the list handles every row.
+
+? Microtask vs macrotask
+= Microtask versus task?
+| Point | Microtask | Task |
+| Examples | Promise.then, queueMicrotask | setTimeout, click |
+| Runs | After the current code, all of them | One at a time, after microtasks |
+> A resolved promise always runs before setTimeout(0).
+
+? Promise.all vs allSettled vs race vs any
+= Promise all versus allSettled?
+| Point | all | allSettled | race | any |
+| Finishes when | All succeed, or one fails | All are finished | The first is finished | The first succeeds |
+| Fails when | One fails | Never | The first one fails | All fail |
+| Use it for | All needed | Partial results are fine | A time limit | The fastest server |
+> all for all or nothing, allSettled when I show what worked.
+
+? map vs forEach vs filter vs reduce (JavaScript)
+| Point | map | forEach | filter | reduce |
+| Returns | New array, same length | undefined | New array, maybe shorter | Any single value |
+| Use it for | Change each item | Side effects | Keep some | Total, group |
+> map when I need the new array, forEach only for side effects.
+
+? Shallow vs deep copy in JavaScript
+= Shallow copy versus deep copy?
+| Point | Shallow | Deep |
+| Nested objects | Shared | Copied |
+| How | {...obj}, Object.assign | structuredClone(obj) |
+> In React state I copy each level that I change.
+
+? Props vs state
+= Props versus state?
+| Point | Props | State |
+| Owner | The parent | The component |
+| Can change it | No, read only | Yes, with the setter |
+| New value causes a render | Yes | Yes |
+> Props come in, state lives inside.
+
+? Functional vs class components
+= Difference between Functional and Class Components in React
+| Point | Functional | Class |
+| State | useState | this.state |
+| Side effects | useEffect | componentDidMount and others |
+| Sharing logic | Custom hooks | Wrapper components, render props |
+| this | Not needed | Needed |
+| Error boundary | Not possible directly | Yes |
+> Functional components with hooks are the standard. A class is needed only for an error boundary.
+
+? Controlled vs uncontrolled components
+= What are controlled vs. uncontrolled components?
+| Point | Controlled | Uncontrolled |
+| Value kept in | React state | The DOM |
+| Read with | value and onChange | ref |
+| Check while typing | Easy | Hard |
+| Use it for | Most forms | File inputs, simple forms |
+> Controlled when the screen reacts to typing, uncontrolled when I need the value only on submit.
+
+? useMemo vs useCallback vs React.memo
+= UseMemo versus useCallback?
+| Point | useMemo | useCallback | React.memo |
+| Remembers | A calculated value | A function | A rendered component |
+| Runs again when | Dependencies change | Dependencies change | Props change |
+> They help only when something is slow or a memo component receives the value. The React Compiler can do much of this automatically.
+
+? useState vs useRef vs useReducer
+| Point | useState | useRef | useReducer |
+| Change causes a render | Yes | No | Yes |
+| Use it for | Simple values | DOM access, timers | Several values that change together |
+> useRef for something the screen does not show, useReducer when the updates have rules.
+
+? useEffect vs useLayoutEffect
+| Point | useEffect | useLayoutEffect |
+| Runs | Usually after the browser has painted | Before it paints |
+| Blocks painting | No | Yes |
+| Use it for | Data, subscriptions | Measuring, avoiding a flicker |
+> useEffect by default, useLayoutEffect only if I see a flicker.
+
+? Context vs Redux vs server state
+= Context versus Redux?
+| Point | Context | Redux Toolkit | TanStack Query |
+| Purpose | Pass values down | Shared client state | Data from the server |
+| Updates | Everything that uses it renders | Only parts that selected the value | Only parts that use the query |
+| Tools and caching | None | DevTools | Caching, refetching |
+> Context for theme and user, Query for server data, Redux for complex shared state.
+
+? CSR vs SSR vs SSG
+| Point | Client rendering | Server rendering | Static generation |
+| HTML is made | In the browser | For each request | At build time |
+| First view | Slower | Fast | Fastest |
+| Search engines | Weaker | Good | Good |
+| Fits | Dashboards | Personal, fresh pages | Blogs, documentation |
+> A dashboard behind a login is fine with client rendering. Public pages profit from the other two.
+
+? Interface vs type in TypeScript
+= Interface versus type?
+| Point | interface | type |
+| Objects | Yes | Yes |
+| Unions, tuples | No | Yes |
+| Extend | extends | & |
+| Declared twice | Merged | Error |
+> interface for object shapes others may extend, type for unions.
+
+? any vs unknown vs never
+= Any versus unknown?
+| Point | any | unknown | never |
+| Accepts | Everything | Everything | Nothing |
+| Use without a check | Yes, unsafe | No, check first | Not applicable |
+| Use it for | Moving old code | Outside data | Checking that every case is handled |
+> unknown for data I do not trust. any turns the type system off.
+
+? Flexbox vs Grid
+= Flexbox versus Grid?
+| Point | Flexbox | Grid |
+| Directions | One: row or column | Two: rows and columns |
+| Size comes from | The content | The layout |
+| Use it for | Menus, buttons in a row | Page layout, galleries |
+> Grid for the page, flexbox inside its parts.
+
+@web-legacy
+? forward() vs sendRedirect()
+= Explain the difference between `forward()` and `sendRedirect()` in Servlets.
+| Point | forward() | sendRedirect() |
+| Happens on | The server | The browser, with a second request |
+| URL in the browser | Same | Changes |
+| Request attributes | Kept | Lost |
+| Other website | No | Yes |
+| Speed | Faster | One more round trip |
+> Redirect after a POST, so that refreshing the page does not send the form again.
+
+? Servlet vs JSP
+= What is the difference between Servlets and JSP?
+| Point | Servlet | JSP |
+| What it is | Java with HTML inside | HTML with Java inside |
+| Role in MVC | Controller | View |
+| Runs as | A class | Is turned into a servlet |
+> Every JSP becomes a servlet. Logic belongs in the servlet, display in the JSP.
+
+? ServletConfig vs ServletContext
+| Point | ServletConfig | ServletContext |
+| One for | Each servlet | The whole application |
+| Holds | Parameters of that servlet | Shared parameters and attributes |
+> Config is private to one servlet, context is shared by all.
+
+@dsa
+? BFS vs DFS
+= BFS versus DFS?
+| Point | BFS | DFS |
+| Uses | Queue | Stack or recursion |
+| Visits | Level by level | One path to its end |
+| Shortest path without weights | Yes | No |
+| Memory | Widest level | Longest path |
+| Use it for | Shortest path, levels | Cycles, all paths, topological order |
+> Both take O(V + E). BFS for the shortest path, DFS to explore everything.
+
+? Array vs linked list
+| Point | Array | Linked list |
+| Read by index | O(1) | O(n) |
+| Insert at the start | O(n) | O(1) |
+| Memory | Together | Scattered, extra pointers |
+| Binary search | Yes | No |
+> Arrays for reading, linked lists for changing at a known place.
+
+? Merge sort vs quick sort vs heap sort
+| Point | Merge sort | Quick sort | Heap sort |
+| Average | O(n log n) | O(n log n) | O(n log n) |
+| Worst | O(n log n) | O(n²) | O(n log n) |
+| Extra memory | O(n) | O(log n) | O(1) |
+| Stable | Yes | No | No |
+> Java uses a kind of merge sort (TimSort) for objects, because it is stable, and a dual-pivot quicksort for primitives.
+
+? Dynamic programming vs greedy vs divide and conquer
+| Point | Dynamic programming | Greedy | Divide and conquer |
+| Subproblems | Overlap, so store results | One choice each time | Separate |
+| Always the best answer | Yes, if the state is right | Only for some problems | Yes |
+| Example | Coin change | Interval scheduling | Merge sort |
+> If a greedy choice has a counterexample, I use dynamic programming. Coins 1, 3, 4 for amount 6 is the classic one.
+
+? Memoization vs tabulation
+| Point | Memoization | Tabulation |
+| Direction | Top down, recursion | Bottom up, loop |
+| Solves | Only what is needed | Every state |
+| Risk | StackOverflowError | None from recursion |
+| Saving memory | Hard | Easy, keep the last row |
+> I write memoization first because it follows the recursion, then turn it into a table if needed.
+
+? Binary tree vs binary search tree vs heap
+| Point | Binary tree | Binary search tree | Heap |
+| Order | None | Left smaller, right larger | Parent smaller (or larger) than its children |
+| Search | O(n) | O(log n) if balanced | O(n) |
+| Smallest | O(n) | O(log n) if balanced | O(1) in a min heap |
+| Java | None | TreeMap (red-black) | PriorityQueue |
+> A search tree for ordered lookups, a heap for the top element.
+
+? Linear search vs binary search
+| Point | Linear | Binary |
+| Needs sorted data | No | Yes |
+| Time | O(n) | O(log n) |
+| Works on linked lists | Yes | Not usefully |
+> Binary search also works on answers: any yes or no question that changes only once.

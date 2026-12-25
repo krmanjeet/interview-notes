@@ -1,0 +1,410 @@
+# Stream operations explained one by one: grouping, primitive streams, collectors.  Same format as java_versions.txt.
+# All examples use this data (the test adds it in front of each block):
+#   record Emp(String name, String dept, String city, int age, double salary) {}
+#   List<Emp> emps = Asha IT Pune 30 900, Ravi IT Delhi 41 700, Meera HR Pune 35 500, Karan HR Delhi 28 650, Zoya Sales Pune 45 800
+
+@streams
+? Stream operations cheat sheet: which one do you need?
+| You want to | Use | Gives |
+| Keep some elements | filter(predicate) | Stream |
+| Change each element | map(function) | Stream |
+| Turn each element into a number | mapToInt, mapToLong, mapToDouble | IntStream and so on |
+| Open lists inside a list | flatMap(function) | Stream |
+| Remove duplicates | distinct() | Stream |
+| Sort | sorted(comparator) | Stream |
+| Skip or limit | skip(n), limit(n) | Stream |
+| Build a list | toList() | List |
+| Build a map, one value per key | collect(toMap(...)) | Map |
+| Many values per key | collect(groupingBy(...)) | Map of lists |
+| Split into yes and no | collect(partitioningBy(...)) | Map with true and false |
+| Join text | collect(joining(", ")) | String |
+| Sum, average, max of numbers | mapToInt(...).sum() | Number |
+| Combine into one value | reduce(...) | One value |
+| Ask a question | anyMatch, allMatch, noneMatch | boolean |
+| Find one | findFirst, findAny, min, max | Optional |
+
+> Operations that give a Stream are intermediate and lazy. Everything else is terminal, and it starts the work.
+
+? groupingBy() explained: what are its three forms?
+`groupingBy` puts elements with the same key together, like GROUP BY in SQL.
+
+The examples use a list of five employees: `record Emp(String name, String dept, String city, int age, double salary)`.
+
+| Form | Gives |
+| groupingBy(key) | Map<Key, List<Element>> |
+| groupingBy(key, downstream) | Map<Key, whatever the downstream collector makes> |
+| groupingBy(key, mapFactory, downstream) | The same, in the kind of map you choose |
+
+```java
+import static java.util.stream.Collectors.*;
+
+// 1. only a key: a list for each department
+Map<String, List<Emp>> byDept = emps.stream().collect(groupingBy(Emp::dept));
+System.out.println(byDept.get("IT").size());                                       // 2
+
+// 2. key and downstream collector: a number for each department
+Map<String, Long> count = emps.stream().collect(groupingBy(Emp::dept, counting()));
+System.out.println(count.get("HR"));                                               // 2
+
+// 3. with a TreeMap, so the departments are sorted
+Map<String, Double> average = emps.stream()
+        .collect(groupingBy(Emp::dept, TreeMap::new, averagingDouble(Emp::salary)));
+System.out.println(average);                                                       // {HR=575.0, IT=800.0, Sales=800.0}
+```
+
+- The default map is a HashMap, so do not rely on its order.
+- A null key throws NullPointerException. Use a replacement such as `e.dept() == null ? "none" : e.dept()`.
+- Only groups that have elements appear.
+
+> The first argument decides the group, the second decides what happens inside each group.
+
+? groupingBy() with downstream collectors: what are the common patterns?
+| Question | Downstream collector |
+| How many in each group? | counting() |
+| Total or average? | summingDouble(...), averagingDouble(...) |
+| Only the names? | mapping(Emp::name, toList()) |
+| Highest paid? | maxBy(comparingDouble(Emp::salary)) |
+| Only some, but keep empty groups? | filtering(predicate, toList()), Java 9 |
+| Group again? | another groupingBy |
+
+```java
+import static java.util.stream.Collectors.*;
+
+System.out.println(new TreeMap<>(emps.stream()
+        .collect(groupingBy(Emp::dept, mapping(Emp::name, joining("/"))))));      // {HR=Meera/Karan, IT=Asha/Ravi, Sales=Zoya}
+
+Map<String, Emp> best = emps.stream().collect(groupingBy(Emp::dept,
+        collectingAndThen(maxBy(Comparator.comparingDouble(Emp::salary)), Optional::get)));
+System.out.println(best.get("HR").name());                                        // Karan
+
+Map<String, Map<String, Long>> twice = emps.stream()
+        .collect(groupingBy(Emp::dept, groupingBy(Emp::city, counting())));
+System.out.println(twice.get("IT").get("Pune"));                                  // 1
+
+System.out.println(new TreeMap<>(emps.stream()
+        .collect(groupingBy(Emp::dept, filtering(e -> e.salary() > 600, counting())))));   // {HR=1, IT=2, Sales=1}
+```
+
+> filter before grouping removes a group completely. filtering inside groupingBy keeps the group, with an empty result.
+
+? groupingBy(): how do you count words or characters and sort by count?
+This is the most common groupingBy task in interviews.
+
+```java
+import static java.util.stream.Collectors.*;
+import java.util.function.Function;
+
+String text = "to be or not to be to";
+Map<String, Long> count = Arrays.stream(text.split(" "))
+        .collect(groupingBy(Function.identity(), LinkedHashMap::new, counting()));
+System.out.println(count);                                       // {to=3, be=2, or=1, not=1}
+
+var top = count.entrySet().stream()
+        .sorted(Map.Entry.<String, Long>comparingByValue().reversed())
+        .limit(2)
+        .map(e -> e.getKey() + "=" + e.getValue())
+        .toList();
+System.out.println(top);                                         // [to=3, be=2]
+
+Character first = "swiss".chars().mapToObj(c -> (char) c)
+        .collect(groupingBy(Function.identity(), LinkedHashMap::new, counting()))
+        .entrySet().stream().filter(e -> e.getValue() == 1)
+        .map(Map.Entry::getKey).findFirst().orElse(null);
+System.out.println(first);                                       // w
+```
+
+> LinkedHashMap keeps the order of first appearance. That is what makes "first character that is not repeated" work.
+
+? partitioningBy() explained: when is it better than groupingBy()?
+`partitioningBy` splits into exactly two groups, `true` and `false`.
+
+```java
+import static java.util.stream.Collectors.*;
+
+Map<Boolean, List<String>> split = emps.stream()
+        .collect(partitioningBy(e -> e.salary() >= 700, mapping(Emp::name, toList())));
+System.out.println(split.get(true));                             // [Asha, Ravi, Zoya]
+System.out.println(split.get(false));                            // [Meera, Karan]
+
+System.out.println(Stream.<Integer>empty().collect(partitioningBy(n -> n > 0)));   // {false=[], true=[]}
+```
+
+> Both keys are always there, even with no elements, so get(true) never returns null.
+
+? mapToInt() explained: why not simply use map()?
+`mapToInt` turns a `Stream<T>` into an `IntStream`, a stream of real `int` values.
+
+```java
+int total = emps.stream().mapToInt(Emp::age).sum();
+System.out.println(total);                                       // 179
+
+System.out.println(Stream.of("12", "30").mapToInt(Integer::parseInt).max().getAsInt());   // 30
+
+int[] ages = emps.stream().mapToInt(Emp::age).toArray();
+System.out.println(ages.length);                                 // 5
+```
+
+| Point | map(Emp::age) | mapToInt(Emp::age) |
+| Gives | Stream<Integer> | IntStream |
+| Boxing | Every number becomes an object | None |
+| sum(), average(), summaryStatistics() | Not available | Available |
+| max() | Needs a comparator | Ready to use |
+
+> sum() of an empty stream is 0, but max() and average() return an OptionalInt or OptionalDouble, because there is no answer for no elements. An int sum can overflow, so for large totals use mapToLong.
+
+? mapToDouble() and mapToLong() explained
+They do the same as `mapToInt` for `double` and `long` values.
+
+```java
+double total = emps.stream().mapToDouble(Emp::salary).sum();
+System.out.println(total);                                       // 3550.0
+
+double average = emps.stream().filter(e -> e.dept().equals("IT"))
+        .mapToDouble(Emp::salary).average().orElse(0);
+System.out.println(average);                                     // 800.0
+
+long big = Stream.of(2_000_000_000, 2_000_000_000).mapToLong(Integer::longValue).sum();
+System.out.println(big);                                         // 4000000000
+System.out.println(Stream.of(2_000_000_000, 2_000_000_000).mapToInt(i -> i).sum());   // -294967296
+```
+
+| Method | From Stream<T> to | Use it for |
+| mapToInt | IntStream | Counts, ages, lengths |
+| mapToLong | LongStream | Large totals, ids, milliseconds |
+| mapToDouble | DoubleStream | Averages, measurements |
+
+> Never use double for money. Use BigDecimal with reduce: map(Order::amount).reduce(BigDecimal.ZERO, BigDecimal::add).
+
+? mapToObj() and boxed() explained: how do you go back from IntStream?
+An `IntStream` cannot be collected into a `List<Integer>` directly. First go back to objects.
+
+```java
+import java.util.stream.IntStream;
+
+System.out.println(IntStream.rangeClosed(1, 4).boxed().toList());                    // [1, 2, 3, 4]
+System.out.println(IntStream.range(0, 3).mapToObj(i -> "item" + i).toList());        // [item0, item1, item2]
+System.out.println("abc".chars().mapToObj(c -> String.valueOf((char) c)).toList());  // [a, b, c]
+```
+
+| Method | Gives |
+| boxed() | Stream<Integer> |
+| mapToObj(function) | A stream of anything |
+| asLongStream(), asDoubleStream() | A wider number type |
+| range(a, b) | a up to b - 1 |
+| rangeClosed(a, b) | a up to b |
+
+> IntStream.range with mapToObj is the normal way to get an index in a stream: range(0, list.size()).mapToObj(i -> i + ": " + list.get(i)).
+
+? summaryStatistics() explained: count, sum, min, max and average in one pass
+```java
+import static java.util.stream.Collectors.*;
+
+DoubleSummaryStatistics s = emps.stream().mapToDouble(Emp::salary).summaryStatistics();
+System.out.println(s.getCount() + " " + s.getMin() + " " + s.getMax() + " " + s.getAverage());   // 5 500.0 900.0 710.0
+
+Map<String, IntSummaryStatistics> ages = emps.stream()
+        .collect(groupingBy(Emp::dept, summarizingInt(Emp::age)));
+System.out.println(ages.get("IT").getMax());                     // 41
+```
+
+> A stream can be used only once, so this is better than building the stream again for each number. For no elements, min is the largest int and max the smallest, so check the count first.
+
+? toMap() explained: what are its three forms, and what goes wrong?
+| Form | Use it when |
+| toMap(key, value) | Every key appears once |
+| toMap(key, value, merge) | A key can repeat: decide which value stays |
+| toMap(key, value, merge, mapFactory) | You also need a certain map |
+
+```java
+import static java.util.stream.Collectors.*;
+
+Map<String, Double> salary = emps.stream().collect(toMap(Emp::name, Emp::salary));
+System.out.println(salary.get("Zoya"));                          // 800.0
+
+Map<String, Double> perDept = emps.stream()
+        .collect(toMap(Emp::dept, Emp::salary, Double::sum, TreeMap::new));
+System.out.println(perDept);                                     // {HR=1150.0, IT=1600.0, Sales=800.0}
+
+try {
+    emps.stream().collect(toMap(Emp::dept, Emp::name));
+} catch (IllegalStateException e) {
+    System.out.println(e.getMessage().startsWith("Duplicate key"));   // true
+}
+```
+
+- The same key twice without a merge function: IllegalStateException.
+- A null value: NullPointerException.
+- `(a, b) -> a` keeps the first, `(a, b) -> b` keeps the last.
+
+? joining() explained
+```java
+import static java.util.stream.Collectors.*;
+
+System.out.println(emps.stream().map(Emp::name).collect(joining(", ")));               // Asha, Ravi, Meera, Karan, Zoya
+System.out.println(Stream.of(1, 2, 3).map(String::valueOf).collect(joining("-", "[", "]")));   // [1-2-3]
+```
+
+It works only on text, so change other types with `map(String::valueOf)` first. It uses a StringBuilder inside, which makes it much faster than `reduce("", String::concat)`.
+
+? reduce() explained: what are identity, accumulator and combiner?
+`reduce` combines all elements into one value.
+
+| Form | Returns |
+| reduce(accumulator) | Optional, because the stream may be empty |
+| reduce(identity, accumulator) | A value, the identity if the stream is empty |
+| reduce(identity, accumulator, combiner) | A value of another type |
+
+```java
+import java.math.BigDecimal;
+
+System.out.println(Stream.of(1, 2, 3, 4).reduce(0, Integer::sum));                      // 10
+System.out.println(Stream.of(4, 9, 2).reduce(Integer::max).get());                      // 9
+System.out.println(Stream.of("a", "bbb").reduce(0, (sum, s) -> sum + s.length(), Integer::sum));   // 4
+System.out.println(Stream.of(new BigDecimal("1.10"), new BigDecimal("2.20"))
+        .reduce(BigDecimal.ZERO, BigDecimal::add));                                      // 3.30
+```
+
+- The **identity** must not change anything: 0 for a sum, 1 for a product, "" for text.
+- The **accumulator** adds one element to the result so far.
+- The **combiner** joins partial results in a parallel stream.
+
+> A wrong identity gives a wrong answer only in parallel: reduce(10, Integer::sum) adds 10 once for each part.
+
+? flatMap() and mapMulti() explained
+`flatMap` replaces each element with a stream, and joins all these streams into one.
+
+```java
+record Order(String id, List<String> items) {}
+var orders = List.of(new Order("A", List.of("pen", "book")), new Order("B", List.of("pen")));
+
+System.out.println(orders.stream().flatMap(o -> o.items().stream()).distinct().toList());     // [pen, book]
+
+// all pairs from two lists
+System.out.println(Stream.of(1, 2).flatMap(a -> Stream.of("x", "y").map(b -> a + b)).toList());   // [1x, 1y, 2x, 2y]
+
+// Java 16: mapMulti hands over zero or more values without making a stream for each element
+System.out.println(Stream.of(1, "two", 3).<Integer>mapMulti((o, out) -> {
+    if (o instanceof Integer i) out.accept(i);
+}).toList());                                                                                    // [1, 3]
+```
+
+> map gives Stream<List<String>>, flatMap gives Stream<String>. For a list that can be null I use Stream.ofNullable(list).flatMap(List::stream).
+
+? mapping(), filtering() and flatMapping() inside groupingBy explained
+These change the elements inside each group, while `map`, `filter` and `flatMap` change the whole stream.
+
+```java
+import static java.util.stream.Collectors.*;
+
+Map<String, Set<String>> cities = emps.stream()
+        .collect(groupingBy(Emp::dept, TreeMap::new, mapping(Emp::city, toCollection(TreeSet::new))));
+System.out.println(cities);                                      // {HR=[Delhi, Pune], IT=[Delhi, Pune], Sales=[Pune]}
+
+Map<String, List<String>> over40 = emps.stream()
+        .collect(groupingBy(Emp::dept, TreeMap::new, filtering(e -> e.age() > 40, mapping(Emp::name, toList()))));
+System.out.println(over40);                                      // {HR=[], IT=[Ravi], Sales=[Zoya]}
+```
+
+| Collector | Since |
+| mapping | 8 |
+| filtering, flatMapping | 9 |
+
+? collectingAndThen() and teeing() explained
+`collectingAndThen` collects and then changes the finished result. `teeing` (Java 12) sends every element to two collectors and joins both results.
+
+```java
+import static java.util.stream.Collectors.*;
+
+List<String> fixed = emps.stream().map(Emp::name)
+        .collect(collectingAndThen(toList(), Collections::unmodifiableList));
+System.out.println(fixed.size());                                 // 5
+
+String range = emps.stream().map(Emp::salary).collect(teeing(
+        minBy(Comparator.<Double>naturalOrder()), maxBy(Comparator.<Double>naturalOrder()),
+        (min, max) -> min.get() + " to " + max.get()));
+System.out.println(range);                                        // 500.0 to 900.0
+```
+
+> teeing answers "two results from one pass", for example the total and the count of the same stream.
+
+? sorted() explained: how do you sort by several fields?
+```java
+var byDeptThenPay = emps.stream()
+        .sorted(Comparator.comparing(Emp::dept)
+                .thenComparing(Comparator.comparingDouble(Emp::salary).reversed()))
+        .map(Emp::name).toList();
+System.out.println(byDeptThenPay);                                // [Karan, Meera, Asha, Ravi, Zoya]
+
+System.out.println(Stream.of("b", null, "a")
+        .sorted(Comparator.nullsLast(Comparator.naturalOrder())).toList());               // [a, b, null]
+```
+
+- `comparing(...)` for objects, `comparingInt` and `comparingDouble` to avoid boxing.
+- `reversed()` turns the whole comparator so far, so put it only around the part you mean.
+- `sorted()` needs all elements in memory, so it does not work on an endless stream.
+
+? How do you find the second highest or Nth highest salary with streams?
+```java
+import static java.util.stream.Collectors.*;
+
+Optional<Double> second = emps.stream().map(Emp::salary)
+        .distinct().sorted(Comparator.reverseOrder()).skip(1).findFirst();
+System.out.println(second.get());                                 // 800.0
+
+// everybody with the second highest salary
+var names = emps.stream()
+        .collect(groupingBy(Emp::salary, () -> new TreeMap<Double, List<Emp>>(Comparator.reverseOrder()), toList()))
+        .values().stream().skip(1).findFirst().orElse(List.of())
+        .stream().map(Emp::name).toList();
+System.out.println(names);                                        // [Zoya]
+```
+
+> distinct is the important step: without it, two people with the top salary give the wrong answer. For N use skip(N - 1).
+
+? distinct(), limit(), skip(), takeWhile() and dropWhile() explained
+| Method | Keeps |
+| distinct() | The first of equal elements, by equals and hashCode |
+| limit(n) | The first n |
+| skip(n) | Everything after the first n |
+| takeWhile(p) | From the start until p is false for the first time |
+| dropWhile(p) | From the first element where p is false |
+
+```java
+System.out.println(Stream.of(1, 2, 2, 3).distinct().toList());                    // [1, 2, 3]
+System.out.println(Stream.of(1, 5, 2, 8).filter(n -> n < 4).toList());            // [1, 2]
+System.out.println(Stream.of(1, 5, 2, 8).takeWhile(n -> n < 4).toList());         // [1]
+System.out.println(Stream.of(1, 2, 3, 4, 5).skip(2).limit(2).toList());           // [3, 4]
+```
+
+> filter looks at every element, takeWhile stops at the first one that fails. To remove duplicates by one field, use toMap(key, e -> e, (a, b) -> a).
+
+? anyMatch(), allMatch(), noneMatch(), min(), max() and count() explained
+```java
+System.out.println(emps.stream().anyMatch(e -> e.age() > 40));                    // true
+System.out.println(emps.stream().allMatch(e -> e.salary() > 600));                // false
+System.out.println(emps.stream().noneMatch(e -> e.city().equals("Agra")));        // true
+System.out.println(emps.stream().max(Comparator.comparingInt(Emp::age)).get().name());   // Zoya
+System.out.println(emps.stream().filter(e -> e.city().equals("Pune")).count());   // 3
+```
+
+- The match methods stop as soon as the answer is known.
+- On an empty stream `allMatch` and `noneMatch` are true, `anyMatch` is false.
+- `min` and `max` return an Optional.
+
+> Use anyMatch instead of filter(...).count() > 0, because it can stop early.
+
+? How do you write your own collector with Collector.of()?
+A collector has four parts: make a container, add an element, join two containers, finish.
+
+```java
+import java.util.stream.Collector;
+
+Collector<String, StringJoiner, String> toLine = Collector.of(
+        () -> new StringJoiner(" | "),        // supplier: new container
+        StringJoiner::add,                     // accumulator: add one element
+        StringJoiner::merge,                   // combiner: join two containers, for parallel streams
+        StringJoiner::toString);               // finisher: the final result
+System.out.println(Stream.of("a", "b", "c").collect(toLine));                      // a | b | c
+```
+
+> I rarely need one, because groupingBy with mapping, filtering and teeing covers most cases.
