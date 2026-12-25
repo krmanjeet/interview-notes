@@ -146,7 +146,8 @@
 
   // ------------------------------------------------------------ what is remembered
   // a sample is: name, code, input, the oldest Java it runs on
-  var EMPTY = 'import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        \n    }\n}\n';
+  var EMPTY = 'class Demo {\n    public static void main(String[] args) {\n        // testing code\n        \n    }\n}\n';
+  var EMPTY_1 = 'import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        \n    }\n}\n';   // the starter of version 1.7
   var KEY = 'notes-java', SAMPLES = [
     ['Empty main()', EMPTY, '', '8'],
     ['Read input', 'public class Main {\n    public static void main(String[] args) {\n        // Type the values in the Input tab first, for example: 5 7\n        Scanner in = new Scanner(System.in);\n        int a = in.nextInt();\n        int b = in.nextInt();\n        System.out.println("Sum = " + (a + b));\n    }\n}\n', '5 7', '8'],
@@ -157,6 +158,7 @@
   var st = { open: false, version: '8', exVer: '8', mode: 'float', y: 1, h: 0.5, w: 50, slot: 'mine', mine: EMPTY, mineIn: '', ex: '', exIn: '', exName: '', exFrom: '' };
   try {
     var old = JSON.parse(localStorage.getItem(KEY) || '{}');
+    if (old.mine === EMPTY_1) delete old.mine;
     if (!old.exVer) { delete old.version; if (/^public class Main \{\n    public static void main\(String\[\] args\) \{\n        System\.out\.println\("Hello, Java"\);\n    \}\n\}\n$/.test(old.mine)) delete old.mine; } // saved before Java 8 became the default
     Object.keys(st).forEach(function (k) { if (typeof old[k] === typeof st[k]) st[k] = old[k]; });
   } catch (e) { }
@@ -225,7 +227,7 @@
     stop(); st.slot = slot; bad = {};
     area.value = slot === 'ex' ? st.ex : st.mine; input.value = slot === 'ex' ? st.exIn : st.mineIn;
     ver.value = version(); options(); draw(); el('.jr-ed').scrollTop = el('.jr-ed').scrollLeft = 0;
-    state.textContent = ''; say('<p class="jr-hint">Write your code inside main(), then press Run or Ctrl+Enter. A few lines without a class also work.</p>');
+    state.textContent = ''; say('<p class="jr-hint">Write your code inside main(), then press Run or Ctrl+Enter. Common imports are added for you.</p>');
     tab('out'); save();
   }
   function example(name, code, inp, needs) {          // runs on Java 8, or on the oldest version it needs
