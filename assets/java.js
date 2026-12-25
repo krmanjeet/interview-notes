@@ -145,19 +145,27 @@
   }
 
   // ------------------------------------------------------------ what is remembered
+  // a sample is: name, code, input, the oldest Java it runs on
+  var EMPTY = 'import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        \n    }\n}\n';
   var KEY = 'notes-java', SAMPLES = [
-    ['Hello, Java', 'public class Main {\n    public static void main(String[] args) {\n        System.out.println("Hello, Java");\n    }\n}\n'],
-    ['Read input', 'public class Main {\n    public static void main(String[] args) {\n        // Type the values in the Input tab first, for example: 5 7\n        Scanner in = new Scanner(System.in);\n        int a = in.nextInt();\n        int b = in.nextInt();\n        System.out.println("Sum = " + (a + b));\n    }\n}\n', '5 7'],
-    ['Streams: groupingBy', 'record Emp(String name, String dept, double salary) { }\n\nList<Emp> emps = List.of(\n    new Emp("Asha", "IT", 90000),\n    new Emp("Ravi", "HR", 50000),\n    new Emp("Meena", "IT", 70000));\n\nMap<String, Double> average = emps.stream()\n    .collect(Collectors.groupingBy(Emp::dept, TreeMap::new, Collectors.averagingDouble(Emp::salary)));\n\nSystem.out.println(average);\nSystem.out.println(emps.stream().mapToDouble(Emp::salary).sum());\n'],
-    ['Virtual threads (Java 21)', 'try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {\n    for (int i = 1; i <= 3; i++) {\n        int id = i;\n        pool.submit(() -> {\n            Thread.sleep(100);\n            System.out.println("Task " + id + " on a virtual thread: " + Thread.currentThread().isVirtual());\n            return id;\n        });\n    }\n}\nSystem.out.println("All tasks are done");\n']
+    ['Empty main()', EMPTY, '', '8'],
+    ['Read input', 'public class Main {\n    public static void main(String[] args) {\n        // Type the values in the Input tab first, for example: 5 7\n        Scanner in = new Scanner(System.in);\n        int a = in.nextInt();\n        int b = in.nextInt();\n        System.out.println("Sum = " + (a + b));\n    }\n}\n', '5 7', '8'],
+    ['Streams: groupingBy', 'record Emp(String name, String dept, double salary) { }\n\nList<Emp> emps = List.of(\n    new Emp("Asha", "IT", 90000),\n    new Emp("Ravi", "HR", 50000),\n    new Emp("Meena", "IT", 70000));\n\nMap<String, Double> average = emps.stream()\n    .collect(Collectors.groupingBy(Emp::dept, TreeMap::new, Collectors.averagingDouble(Emp::salary)));\n\nSystem.out.println(average);\nSystem.out.println(emps.stream().mapToDouble(Emp::salary).sum());\n', '', '17'],
+    ['Virtual threads (Java 21)', 'try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {\n    for (int i = 1; i <= 3; i++) {\n        int id = i;\n        pool.submit(() -> {\n            Thread.sleep(100);\n            System.out.println("Task " + id + " on a virtual thread: " + Thread.currentThread().isVirtual());\n            return id;\n        });\n    }\n}\nSystem.out.println("All tasks are done");\n', '', '21']
   ];
   // y and h are parts of the window height; y: 1 means as low as it goes
-  var st = { open: false, version: '21', mode: 'float', y: 1, h: 0.5, w: 50, slot: 'mine', mine: SAMPLES[0][1], mineIn: '', ex: '', exIn: '', exName: '', exFrom: '' };
-  try { var old = JSON.parse(localStorage.getItem(KEY) || '{}'); Object.keys(st).forEach(function (k) { if (typeof old[k] === typeof st[k]) st[k] = old[k]; }); } catch (e) { }
+  var st = { open: false, version: '8', exVer: '8', mode: 'float', y: 1, h: 0.5, w: 50, slot: 'mine', mine: EMPTY, mineIn: '', ex: '', exIn: '', exName: '', exFrom: '' };
+  try {
+    var old = JSON.parse(localStorage.getItem(KEY) || '{}');
+    if (!old.exVer) { delete old.version; if (/^public class Main \{\n    public static void main\(String\[\] args\) \{\n        System\.out\.println\("Hello, Java"\);\n    \}\n\}\n$/.test(old.mine)) delete old.mine; } // saved before Java 8 became the default
+    Object.keys(st).forEach(function (k) { if (typeof old[k] === typeof st[k]) st[k] = old[k]; });
+  } catch (e) { }
   st.open = false;
   if (st.mode !== 'side') st.mode = 'float';
   if (!st.ex) st.slot = 'mine';
-  if (!VERSIONS.some(function (v) { return v[0] === st.version; })) st.version = '21';
+  if (!VERSIONS.some(function (v) { return v[0] === st.version; })) st.version = '8';
+  if (!VERSIONS.some(function (v) { return v[0] === st.exVer; })) st.exVer = '21';
+  function version() { return st.slot === 'ex' ? st.exVer : st.version; }
   var timer = 0;
   function save() { clearTimeout(timer); timer = 0; try { localStorage.setItem(KEY, JSON.stringify(st)); } catch (e) { } }
   function later() { clearTimeout(timer); timer = setTimeout(save, 400); }
@@ -216,11 +224,15 @@
   function show(slot) {
     stop(); st.slot = slot; bad = {};
     area.value = slot === 'ex' ? st.ex : st.mine; input.value = slot === 'ex' ? st.exIn : st.mineIn;
-    options(); draw(); el('.jr-ed').scrollTop = el('.jr-ed').scrollLeft = 0;
-    state.textContent = ''; say('<p class="jr-hint">Press Run, or Ctrl+Enter. A class and a main method are optional: a few lines of code are enough.</p>');
+    ver.value = version(); options(); draw(); el('.jr-ed').scrollTop = el('.jr-ed').scrollLeft = 0;
+    state.textContent = ''; say('<p class="jr-hint">Write your code inside main(), then press Run or Ctrl+Enter. A few lines without a class also work.</p>');
     tab('out'); save();
   }
-  function example(name, code, inp) { st.ex = st.exFrom = complete(code); st.exIn = inp || ''; st.exName = name; show('ex'); }
+  function example(name, code, inp, needs) {          // runs on Java 8, or on the oldest version it needs
+    st.exVer = needs && +needs > +st.version ? needs : st.version;
+    st.ex = st.exFrom = complete(code); st.exIn = inp || ''; st.exName = name; show('ex');
+    if (st.exVer !== st.version) say('<p class="jr-hint">This example needs Java ' + st.exVer + ', so that version is selected.</p>');
+  }
   function tab(t) {
     root.querySelectorAll('[data-t]').forEach(function (b) { b.setAttribute('aria-selected', b.dataset.t === t); });
     out.hidden = t !== 'out'; input.hidden = t !== 'in';
@@ -236,6 +248,7 @@
       return l.replace(/^(?:<source>|[\w./-]*\.java):(\d+):\s*/, function (m, k) { var n = prog.line(+k); if (n && /error:/.test(l)) bad[n] = true; return n ? 'line ' + n + ': ' : ''; });
     }).join('\n').replace(/^Note: .*\n?/gm, '').trim();
   }
+  var NEWER = /\brecord\s+\w+\s*[(<]|"""|\bvar\s+\w+\s*[=:]|\b(?:List|Set|Map)\.(?:of|copyOf|entry)\w*\(|\.toList\(\)|\bsealed\b|\bcase\b[^:\n]*->|\binstanceof\s+[\w.<>?]+\s+\w+|\.(?:isBlank|strip|repeat|lines)\(|ofVirtual|newVirtualThread/;
   function run() {
     if (job) { stop(); state.textContent = 'Stopped'; return; }
     var code = area.value, prog, mine, t0 = Date.now();
@@ -246,12 +259,13 @@
     runBtn.textContent = '■ Stop'; runBtn.classList.add('busy');
     say(''); state.textContent = 'Running…';
     tick = setInterval(function () { var s = Math.round((Date.now() - t0) / 1000); state.textContent = 'Running… ' + s + ' s'; if (s > 45) mine.abort(); }, 1000);
-    execute(st.version, prog.source, input.value, mine.signal).then(function (r) {
+    var on = version();
+    execute(on, prog.source, input.value, mine.signal).then(function (r) {
       if (job !== mine) return;
       stop();
       if (!r.built) {
         state.textContent = 'Did not compile';
-        say('<pre class="jr-bad">' + lineLinks(compileText(r.compile, prog)) + '</pre>'); draw(); return;
+        say('<pre class="jr-bad">' + lineLinks(compileText(r.compile, prog)) + '</pre>' + (+on < 17 && NEWER.test(code) ? '<p class="jr-hint">This code seems to use a newer Java. Choose Java 21 at the top and run it again.</p>' : '')); draw(); return;
       }
       var err = r.err.replace(/\n?Killed - execution timed out[^\n]*|\n?Program terminated with signal[^\n]*/g, '').replace(/\((?:example|prog|Main)\.java:(\d+)\)/g, function (m, k) { var n = prog.line(+k); return n ? '(line ' + n + ')' : '(added code)'; }).trim();
       var html = r.out ? '<pre>' + esc(r.out) + '</pre>' : '';
@@ -260,7 +274,7 @@
       if (r.late) html += '<p class="jr-hint">Stopped, because the program was still running after 20 seconds. Look for a loop that never ends.</p>';
       if (/NoSuchElementException/.test(err) && /System\.in/.test(code)) html += '<p class="jr-hint">The program wanted more input than it got. Type it in the Input tab and run again.</p>';
       if (!html) html = '<p class="jr-hint">' + (prog.empty ? 'It compiled, but nothing calls this code yet. Add a line below it, such as <code>System.out.println(…);</code>, to see a result.' : 'It ran and printed nothing.') + '</p>';
-      state.textContent = (r.late ? 'Stopped' : r.code && err ? 'Ended with an error' : 'Done') + (r.ms ? ' in ' + (r.ms < 1000 ? r.ms + ' ms' : (r.ms / 1000).toFixed(1) + ' s') : '') + (r.on !== st.version ? ', on Java ' + r.on : '');
+      state.textContent = (r.late ? 'Stopped' : r.code && err ? 'Ended with an error' : 'Done') + (r.ms ? ' in ' + (r.ms < 1000 ? r.ms + ' ms' : (r.ms / 1000).toFixed(1) + ' s') : '') + (r.on !== on ? ', on Java ' + r.on : '');
       say(html);
     }).catch(function () {
       if (job !== mine) return;
@@ -307,12 +321,12 @@
   input.addEventListener('input', function () { if (st.slot === 'ex') st.exIn = input.value; else st.mineIn = input.value; later(); });
   root.addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); if (!job) run(); } });
   runBtn.addEventListener('click', run);
-  ver.addEventListener('change', function () { st.version = ver.value; save(); });
+  ver.addEventListener('change', function () { if (st.slot === 'ex') st.exVer = ver.value; else st.version = ver.value; save(); });
   pick.addEventListener('change', function () {
     var v = pick.value;
     if (v === 'mine' || v === 'ex') show(v);
     else if (v === 'reset') { st.ex = st.exFrom; show('ex'); }
-    else example(SAMPLES[v][0], SAMPLES[v][1], SAMPLES[v][2]);
+    else example(SAMPLES[v][0], SAMPLES[v][1], SAMPLES[v][2], SAMPLES[v][3]);
   });
   root.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
@@ -361,7 +375,10 @@
     if (on === st.open) return;
     if (on) from = document.activeElement; else stop();
     st.open = on; layout();
-    if (on) { if (window.innerWidth > 900) area.focus({ preventScroll: true }); }
+    if (on) {
+      if (window.innerWidth > 900) area.focus({ preventScroll: true });
+      if (area.value === EMPTY) { var at = EMPTY.indexOf('        \n') + 8; area.setSelectionRange(at, at); }   // ready to type inside main
+    }
     else if (from && document.contains(from)) from.focus({ preventScroll: true });
   }
   function track(e, target, move) {                   // follows the pointer until it is released
@@ -405,7 +422,7 @@
 
   // ------------------------------------------------------------ "Try it" on the examples that compile
   var ok = {}, page = document.getElementById('main');
-  (window.NOTES_JAVA_OK || '').split(' ').forEach(function (k) { ok[k] = true; });
+  (window.NOTES_JAVA_OK || '').split(' ').forEach(function (k) { k = k.split(':'); ok[k[0]] = k[1] || '8'; });   // code:version
   function mark() {
     page.querySelectorAll('.code-bar:not([data-java])').forEach(function (bar) {
       bar.dataset.java = '1';
@@ -416,13 +433,13 @@
       b.addEventListener('click', function (e) {
         e.stopPropagation();
         var card = bar.closest('.qcard'), h = card && card.querySelector('h3');
-        toggle(true); example(h ? h.textContent : 'Example from the notes', code.textContent);
+        toggle(true); example(h ? h.textContent : 'Example from the notes', code.textContent, '', ok[key(code.textContent)]);
       });
       bar.insertBefore(b, bar.querySelector('.copy'));
     });
   }
   if (page) { new MutationObserver(mark).observe(page, { childList: true, subtree: true }); mark(); }
 
-  ver.value = st.version; show(st.slot); layout();
-  window.NotesJava = { open: function () { toggle(true); }, close: function () { toggle(false); }, load: function (name, code, inp) { toggle(true); example(name, code, inp); } };
+  show(st.slot); layout();
+  window.NotesJava = { open: function () { toggle(true); }, close: function () { toggle(false); }, load: function (name, code, inp, needs) { toggle(true); example(name, code, inp, needs); } };
 })();

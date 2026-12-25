@@ -18,8 +18,8 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'notes-java-'));
 for (const [k, b] of blocks) fs.writeFileSync(path.join(dir, k + '.java'), prepare(complete(b.code)).source);
 const report = execFileSync('java', [path.join(__dirname, 'CompileAll.java'), dir], { encoding: 'utf8', maxBuffer: 1 << 28 });
 const ok = [], bad = [];
-for (const line of report.trim().split(/\r?\n/)) { const [k, why] = line.split('\t'); if (why === 'ok') ok.push(k); else bad.push([k, why]); }
+for (const line of report.trim().split(/\r?\n/)) { const [k, why, on] = line.split('\t'); if (why === 'ok') ok.push(on === '8' ? k : k + ':' + on); else bad.push([k, why]); }
 fs.rmSync(dir, { recursive: true });
-fs.writeFileSync(path.join(root, 'assets', 'java-ok.js'), "/* made by build/java_ok.js: Java examples that compile */\nwindow.NOTES_JAVA_OK='" + ok.sort().join(' ') + "';\n");
-console.log(total + ' Java examples, ' + blocks.size + ' different, ' + ok.length + ' compile');
+fs.writeFileSync(path.join(root, 'assets', 'java-ok.js'), "/* made by build/java_ok.js: Java examples that compile, with the oldest Java for those that need more than 8 */\nwindow.NOTES_JAVA_OK='" + ok.sort().join(' ') + "';\n");
+console.log(total + ' Java examples, ' + blocks.size + ' different, ' + ok.length + ' compile, ' + ['11', '17', '21'].map(v => ok.filter(k => k.endsWith(':' + v)).length + ' need Java ' + v).join(', '));
 if (process.argv[2]) fs.writeFileSync(process.argv[2], bad.map(([k, why]) => k + '\t' + why + '\t' + blocks.get(k).id + '\n' + blocks.get(k).code + '\n----').join('\n'));
