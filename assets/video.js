@@ -29,22 +29,24 @@
     return { w: w, h: h, x: Math.min(Math.max(0, b.x), window.innerWidth - w), y: Math.min(Math.max(0, b.y), window.innerHeight - h) };
   }
   function layout() {
-    var open = !root.hidden;
-    root.classList.toggle('docked', pref.docked);
-    document.body.classList.toggle('video-docked', open && pref.docked);
+    var java = document.body.classList.contains('java-open'), open = !root.hidden, half = pref.docked && !java;
+    root.classList.toggle('docked', half);
+    document.body.classList.toggle('video-docked', open && half);
+    dockBtn.hidden = java;
     dockBtn.textContent = pref.docked ? '❐' : '◧';
     dockBtn.title = pref.docked ? 'Make it a small window' : 'Back to half of the screen';
     dockBtn.setAttribute('aria-label', dockBtn.title);
-    if (pref.docked || !pref.box) { root.style.cssText = ''; return; }
-    var b = clamp(pref.box);
+    if (half) { root.style.cssText = ''; return; }
+    var b = clamp(pref.box || small());
     root.style.cssText = 'left:' + b.x + 'px;top:' + b.y + 'px;width:' + b.w + 'px;height:' + b.h + 'px';
+  }
+  function small() {
+    var java = document.body.classList.contains('java-open'), w = Math.min(java ? 440 : 560, window.innerWidth - 24), h = Math.round(w * 9 / 16) + 130;
+    return java ? { w: w, h: h, x: 12, y: window.innerHeight - h - 12 } : { w: w, h: h, x: window.innerWidth - w - 16, y: topH() + 16 };
   }
   function dock(on) {
     pref.docked = on;
-    if (!on && !pref.box) {
-      var w = Math.min(560, window.innerWidth - 24), h = Math.round(w * 9 / 16) + 130;
-      pref.box = { w: w, h: h, x: window.innerWidth - w - 16, y: topH() + 16 };
-    }
+    if (!on && !pref.box) pref.box = small();
     save(); layout();
   }
   // follows the pointer until it is released; the iframe must not swallow the moves
@@ -69,12 +71,12 @@
     track(e, head, function (dx, dy, ev) {
       if (!start) {
         if (Math.abs(dx) + Math.abs(dy) < 5) return;
-        if (pref.docked) {               // pulled off the half screen: becomes a window under the pointer
+        if (root.classList.contains('docked')) {               // pulled off the half screen: becomes a window under the pointer
           var old = pref.box || { w: Math.min(560, window.innerWidth - 24), h: 0 };
           var w = Math.min(old.w, window.innerWidth - 24), h = old.h || Math.round(w * 9 / 16) + 130;
           start = { w: w, h: h, x: e.clientX - fx * w, y: y };
           pref.docked = false;
-        } else start = { w: r.width, h: r.height, x: r.left, y: r.top };
+        } else { pref.docked = false; start = { w: r.width, h: r.height, x: r.left, y: r.top }; }
       }
       pref.box = clamp({ w: start.w, h: start.h, x: start.x + dx, y: start.y + dy });
       layout();

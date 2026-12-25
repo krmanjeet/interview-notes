@@ -100,6 +100,18 @@ Rebuild it after `python build/build.py` with: `python build/standalone.py`.
 - The Java 11, 17 and 21 interview notes are in `build/java_versions.txt`; the Modern Java page has a button for each version.
 - groupingBy, mapToInt, mapToDouble and the other stream operations are explained in `build/stream_operations.txt`.
 
+## Java editor
+
+Press **Java** in the top bar (or `J`) to write and run Java on half of the screen, beside the notes. Drag its left edge to change the width.
+
+- **Try it** on a Java example opens that example in the editor. It shows only on the 550 examples that compile.
+- A class and a main method are optional, and the common imports are added for you. Choose Java 8, 11, 17, 21 or 25.
+- `Ctrl+Enter` runs the code. Put what the program reads from the keyboard in the **Input** tab.
+- Your own code is saved in this browser and stays separate from the examples ("My code" in the list).
+- The code is sent to Compiler Explorer (godbolt.org), or to Wandbox when that cannot be reached, so running needs the internet. Do not paste passwords or company code.
+
+After changing the notes, run `node build/java_ok.js` (needs a JDK, 21 or newer) before `standalone.py` to find the examples that compile.
+
 ## Scenario questions and animations
 
 - The Kafka, React and REST API documents added in December 2026 live in `build/more_notes.py`: 131 new questions,
