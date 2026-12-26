@@ -321,6 +321,10 @@ def is_diff(q):
     return bool(re.search(r'(?i)differen|\bvs\.?\b|versus|compare|comparison', q))
 
 
+# questions that stay on their own although another one is close: they are on the site, and people may have marked them
+KEEP_APART = {'Explain the difference between Docker container and Docker image.'}
+
+
 def dedupe(entries):
     n = len(entries)
     toks = [norm_tokens(e['q']) for e in entries]
@@ -344,7 +348,7 @@ def dedupe(entries):
     inv = defaultdict(list)
     for i, t in enumerate(toks):
         # index by the two rarest tokens
-        for w in sorted(set(t), key=lambda w: df[w])[:2]:
+        for w in sorted(dict.fromkeys(t), key=lambda w: df[w])[:2]:   # not set(t): its order changes on every run
             inv[w].append(i)
     exact = {}
     for i, k in enumerate(keys):
@@ -365,7 +369,7 @@ def dedupe(entries):
                 continue
             for y in range(x + 1, len(ids)):
                 j = ids[y]
-                if find(i) == find(j):
+                if find(i) == find(j) or (entries[i]['q'] in KEEP_APART) != (entries[j]['q'] in KEEP_APART):
                     continue
                 sj = set(toks[j])
                 if not sj or is_diff(entries[i]['q']) != is_diff(entries[j]['q']):
@@ -794,6 +798,17 @@ List<Emp> emps = List.of(
 '''
 
 
+EMPLOYEES = '''
+### Data used in the examples
+Each employee has an id, a name, a department and a salary. **Try it** adds this list and the Employee class for you.
+
+| Department | Employees and salaries |
+| IT | Asha 95000, Ravi 70000, Meera 95000, Karan 60000, Zoya 82000, Arjun 48000 |
+| HR | Neha 50000, Vikram 62000, Priya 62000 |
+| Sales | Rohan 78000, Sara 45000, Dev 66000 |
+'''
+
+
 def add_java_notes(questions, answers):
     """Java 11, 17 and 21 notes (jv holds the versions a question belongs to) and the stream operations."""
     taken = {q['q'] for q in questions}
@@ -851,6 +866,21 @@ def add_differences(questions, answers):
     print(f'differences: {len(new)} new questions, {hits} questions got a table')
     main_part = [q for q in questions if q['k'] == 'q']
     return main_part + new + [q for q in questions if q['k'] != 'q']
+
+
+def add_practice(questions, answers):
+    """Programming Practice: no holds the question's number and g its group (1 to 5)."""
+    new = []
+    for n, e in enumerate(read_pack('programming_practice.txt'), 1):
+        code = '\n'.join(re.findall(r'```java\n(.*?)```', e['md'], re.S))
+        blocks = md_to_blocks(e['md'])
+        q = pack_question('pp', e['q'], 'programming', 'Java 8 Stream API question bank', blocks)
+        q['no'], q['g'] = n, int(e['group'])
+        answers['programming'][q['id']] = render_blocks(blocks + (md_to_blocks(EMPLOYEES) if 'employees.stream' in code else []))
+        new.append(q)
+    assert len({q['id'] for q in new}) == len(new)
+    print(f'programming practice: {len(new)} added')
+    return new + questions
 
 
 def add_explanations(questions, answers):
@@ -1013,6 +1043,7 @@ def main():
     questions = add_documents(questions, answers)
     questions = add_java_notes(questions, answers)
     questions = add_differences(questions, answers)
+    questions = add_practice(questions, answers)
     add_animations(questions, answers)
 
     import more_notes

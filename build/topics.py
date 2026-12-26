@@ -10,6 +10,8 @@ TOPICS = [
      'kw': r'\b(collections?|hashmap|hash map|hashset|treemap|treeset|linkedhashmap|linkedlist|arraylist|vector|hashtable|concurrenthashmap|iterator|fail[- ]fast|fail[- ]safe|comparable|comparator|list|set|map|queue|deque|priorityqueue|weakhashmap|identityhashmap|bucket|load factor|rehash|copyonwrite|navigablemap|sortedmap|putifabsent|computeifabsent)\b'},
     {'slug': 'java8', 'name': 'Java 8: Streams, Lambdas & Practice', 'icon': 'λ', 'desc': 'Lambdas, functional interfaces, Stream API, Optional, collectors and stream coding practice.',
      'kw': r'\b(java ?8|streams?|lambda|functional interface|predicate|function<|supplier|consumer|bifunction|optional|method reference|collectors?|groupingby|partitioningby|flatmap|map\(|filter|reduce|foreach|default method|static method in interface|parallel stream|intermediate|terminal operation|date ?time api|localdate|stream api)\b'},
+    {'slug': 'programming', 'name': 'Programming Practice', 'icon': '⌨️', 'desc': 'Java 8 Stream coding questions with answers you can run: strings, numbers, collections, senior-level problems and concepts.',
+     'kw': r'(?!x)x'},   # filled only from programming_practice.txt
     {'slug': 'modern-java', 'name': 'Modern Java (11, 17, 21)', 'icon': '🆕', 'desc': 'Records, sealed classes, pattern matching, text blocks, virtual threads, migration.',
      'kw': r'\b(java ?(9|10|11|12|13|14|15|16|17|19|20|21|23|25)|records?|sealed|pattern matching|text blocks?|switch expression|virtual threads?|sequenced collection|var keyword|jshell|module system|jpms|structured concurrency|scoped value|lts)\b'},
     {'slug': 'concurrency', 'name': 'Multithreading & Concurrency', 'icon': '🧵', 'desc': 'Threads, synchronization, locks, executors, CompletableFuture, deadlocks.',

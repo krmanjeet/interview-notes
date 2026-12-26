@@ -100,6 +100,12 @@ Rebuild it after `python build/build.py` with: `python build/standalone.py`.
 - The Java 11, 17 and 21 interview notes are in `build/java_versions.txt`; the Modern Java page has a button for each version.
 - groupingBy, mapToInt, mapToDouble and the other stream operations are explained in `build/stream_operations.txt`.
 
+## Programming Practice
+
+85 Java 8 Stream questions in five groups: strings, numbers, collections and maps, senior-level coding, and concepts. Every example compiles on Java 8 and shows its output.
+
+The questions are in `build/programming_practice.txt`. After changing them, run `node build/check_practice.js` (needs a JDK, 21 or newer): it runs every example and compares what it prints with the answer.
+
 ## Java editor
 
 Press **Java** in the top bar (or `J`) to write and run Java. The editor floats over the page, half of the screen high: drag its title bar up or down to move it, drag its top or bottom edge to change the height, and double-click the title bar to go back to half. The ◨ button puts it beside the notes instead.
