@@ -4,7 +4,7 @@ const fs = require('fs'), os = require('os'), path = require('path'), { execFile
 const { prepare, complete } = require('../assets/java.js');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'practice-')), want = {};
 let q = 0, n = 0, title = '';
-const text = fs.readFileSync(path.join(__dirname, 'programming_practice.txt'), 'utf8');
+const text = fs.readFileSync(path.join(__dirname, 'programming_practice.txt'), 'utf8').replace(/\r/g, '');
 for (const part of text.split(/^(?=\? )/m).slice(1)) {
   q++; title = part.split('\n')[0].slice(2);
   for (const m of part.matchAll(/```java\n([\s\S]*?)```/g)) {
@@ -23,4 +23,4 @@ for (const id in want) {
   if (w.includes(null) || !w.length || w.join('\n') !== got.join('\n')) { bad++; console.log('\n' + id, want[id].title, '\n  shown:', w, '\n  got:  ', got.slice(0, 12)); }
 }
 console.log(q + ' questions, ' + n + ' examples, ' + checked + ' printed lines checked, ' + bad + ' examples with a problem');
-process.exitCode = bad ? 1 : 0;
+process.exitCode = bad || !n ? 1 : 0;
