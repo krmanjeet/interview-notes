@@ -20,12 +20,9 @@
   var UTF8 = ' try { System.setOut(new java.io.PrintStream(new java.io.FileOutputStream(java.io.FileDescriptor.out), true, "UTF-8")); } catch (Exception e__) { }';
 
   function blank(s) { return s.replace(/[^\n]/g, ' '); }
-  // Gives {source, line(n), empty}. Code without a class or a main method gets them, the way JShell allows.
-  // line(n) turns a line of the program that was sent into the line the person sees (0 for added lines).
-  function prepare(code) {
-    code = code.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ');
-    var m = mask(code), n = m.length, i = 0, parts = [];
-    while (i < n) {                                   // cut the code into its top level pieces
+  function pieces(code, m) {                          // cuts the code into its top level pieces
+    var n = m.length, i = 0, parts = [];
+    while (i < n) {
       if (/\s/.test(m[i])) { i++; continue; }
       var rest = m.slice(i), kind = 'code', hit, end = i, depth = 0, name = '';
       if (/^package\s/.test(rest)) kind = 'package';
@@ -41,6 +38,13 @@
       parts.push({ kind: kind, name: name, args: hit ? hit[3].trim() : '', from: i, to: Math.min(n, end + 1) });
       i = end + 1;
     }
+    return parts;
+  }
+  // Gives {source, line(n), empty}. Code without a class or a main method gets them, the way JShell allows.
+  // line(n) turns a line of the program that was sent into the line the person sees (0 for added lines).
+  function prepare(code) {
+    code = code.replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ');
+    var m = mask(code), parts = pieces(code, m);
     var of = function (k) { return parts.filter(function (p) { return p.kind === k; }); };
     var fix = function (p) {                          // public types would need a file of the same name
       var t = code.slice(p.from, p.to), mt = m.slice(p.from, p.to);
@@ -116,13 +120,46 @@
     while ((hit = im.exec(m))) at = hit.index + hit[0].length;
     return (at ? code.slice(0, at) + '\n\n' : '') + add.join('\n\n') + '\n\n' + code.slice(at).replace(/^\s*\n/, '') + '\n';
   }
+  // Puts an example into the starter: its statements inside main(), its methods and classes below, imports on top.
+  // Code that already is a class with a main method stays as it is.  throwing: main() needs "throws Exception".
+  function inMain(code, throwing) {
+    var m = mask(code), parts = pieces(code, m), at = 0, got = { import: '', code: '', method: '', type: '' };
+    var of = function (k) { return parts.filter(function (p) { return p.kind === k; }); };
+    var own = of('method').filter(function (p) { return p.name === 'main'; })[0];
+    var whole = of('type').some(function (p) { return /\bvoid\s+main\s*\(/.test(m.slice(p.from, p.to)); });
+    if (!parts.length || own && !own.args || whole && !of('code').length && !of('method').length) return code;
+    parts.forEach(function (p, i) {                   // a piece takes the comments above it and the one behind it along
+      var end = i === parts.length - 1 ? code.length : p.to + /^(?:[ \t]*(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/)?[ \t]*(?=\n))?/.exec(code.slice(p.to))[0].length;
+      var above = code.slice(at, p.from), t = code.slice(p.from, end), h = m.slice(p.from, p.to); at = end;
+      var head = p.kind === 'method' ? h.slice(0, h.indexOf('(', h.search(/[\w>\]]\s+\w+\s*\(/))) : h.slice(0, Math.max(0, h.search(/\bclass\s/)));
+      var add = p.kind === 'method' || p.kind === 'type' && /^\s*class\s/.test(h.slice(head.length)) && h.search(/\bclass\s/) >= 0 && !/\b(?:interface|enum|record)\s+\w/.test(head) || p.kind === 'code' && own;
+      if (add && !/\bstatic\s/.test(head)) {
+        var k = /^(?:@(?!interface)[\w.]+(?:\s*\([^)]*\))?\s*)*(?:(?:public|private|protected)\s+)?/.exec(h)[0].length;
+        t = t.slice(0, k) + 'static ' + t.slice(k);
+      }
+      if (p.kind !== 'package') got[p.kind] += above + t;
+    });
+    function block(t, pad) {                          // moves a block of lines to its new depth
+      var a = t.replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '').split('\n'), min = 99;
+      a.forEach(function (l) { if (l.trim()) min = Math.min(min, /^ */.exec(l)[0].length); });
+      return a.map(function (l) { return l.trim() ? pad + l.slice(min) : ''; }).join('\n') + '\n';
+    }
+    var name = of('type').some(function (p) { return p.name === 'Demo'; }) ? 'Main' : 'Demo';
+    var src = got.import ? block(got.import, '') + '\n' : '';
+    src += 'class ' + name + ' {\n';
+    if (own) src += got.code ? block(got.code, '    ') + '\n' : '';
+    else src += '    public static void main(String[] args) ' + (throwing ? 'throws Exception ' : '') + '{\n' + (got.code ? block(got.code, '        ') : '        // testing code\n        \n') + '    }\n';
+    if (got.method) src += (own ? '' : '\n') + block(got.method, '    ');
+    if (got.type) src += '\n' + block(got.type, '    ');
+    return src + '}\n';
+  }
   // a short, stable name for a piece of code: the list of examples that compile uses it
   function key(s) {
     var h = 5381; s = s.replace(/\s+/g, '');
     for (var i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0;
     return h.toString(36);
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { prepare: prepare, complete: complete, key: key }; return; }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { prepare: prepare, complete: complete, inMain: inMain, key: key }; return; }
 
   // ------------------------------------------------------------ running it
   var VERSIONS = [['25', 'java2502'], ['21', 'java2102'], ['17', 'java1702'], ['11', 'java1102'], ['8', 'java8u402b06']];
@@ -236,9 +273,9 @@
     state.textContent = ''; say('<p class="jr-hint">Write your code inside main(), then press Run or Ctrl+Enter. Common imports are added for you.</p>');
     tab('out'); save();
   }
-  function example(name, code, inp, needs) {          // runs on Java 8, or on the oldest version it needs
+  function example(name, code, inp, needs, throwing) {   // runs on Java 8, or on the oldest version it needs
     st.exVer = needs && +needs > +st.version ? needs : st.version;
-    st.ex = st.exFrom = complete(code); st.exIn = inp || ''; st.exName = name; show('ex');
+    st.ex = st.exFrom = inMain(complete(code), throwing); st.exIn = inp || ''; st.exName = name; show('ex');
     if (st.exVer !== st.version) say('<p class="jr-hint">This example needs Java ' + st.exVer + ', so that version is selected.</p>');
   }
   function tab(t) {
@@ -281,7 +318,7 @@
       if (r.cut) html += '<p class="jr-hint">The output was too long, so the rest is not shown.</p>';
       if (r.late) html += '<p class="jr-hint">Stopped, because the program was still running after 20 seconds. Look for a loop that never ends.</p>';
       if (/NoSuchElementException/.test(err) && /System\.in/.test(code)) html += '<p class="jr-hint">The program wanted more input than it got. Type it in the Input tab and run again.</p>';
-      if (!html) html = '<p class="jr-hint">' + (prog.empty ? 'It compiled, but nothing calls this code yet. Add a line below it, such as <code>System.out.println(…);</code>, to see a result.' : 'It ran and printed nothing.') + '</p>';
+      if (!html) html = '<p class="jr-hint">' + (prog.empty || /\bvoid\s+main\s*\([^)]*\)[^{;]*\{\s*\}/.test(mask(code)) ? 'It compiled, but main() is empty. Add a line inside it, such as <code>System.out.println(…);</code>, to see a result.' : 'It ran and printed nothing.') + '</p>';
       state.textContent = (r.late ? 'Stopped' : r.code && err ? 'Ended with an error' : 'Done') + (r.ms ? ' in ' + (r.ms < 1000 ? r.ms + ' ms' : (r.ms / 1000).toFixed(1) + ' s') : '') + (r.on !== on ? ', on Java ' + r.on : '');
       say(html);
     }).catch(function () {
@@ -385,7 +422,8 @@
     st.open = on; layout();
     if (on) {
       if (window.innerWidth > 900) area.focus({ preventScroll: true });
-      if (area.value === EMPTY) { var at = EMPTY.indexOf('        \n') + 8; area.setSelectionRange(at, at); }   // ready to type inside main
+      var at = area.value.indexOf('// testing code\n        \n') + 24;
+      if (at > 24) { area.setSelectionRange(at, at); }   // ready to type inside main
     }
     else if (from && document.contains(from)) from.focus({ preventScroll: true });
   }
@@ -430,18 +468,19 @@
 
   // ------------------------------------------------------------ "Try it" on the examples that compile
   var ok = {}, page = document.getElementById('main');
-  (window.NOTES_JAVA_OK || '').split(' ').forEach(function (k) { k = k.split(':'); ok[k[0]] = k[1] || '8'; });   // code:version
+  (window.NOTES_JAVA_OK || '').split(' ').forEach(function (k) { var p = k.replace('!', '').split(':'); ok[p[0]] = { on: p[1] || '8', throwing: k.indexOf('!') > 0 }; });   // code:version, and ! when main() throws
   function mark() {
     page.querySelectorAll('.code-bar:not([data-java])').forEach(function (bar) {
       bar.dataset.java = '1';
       var code = bar.parentNode.querySelector('code');
       if (!code || bar.firstElementChild.textContent !== 'java' || !ok[key(code.textContent)]) return;
+      var it = ok[key(code.textContent)];
       var b = document.createElement('button');
       b.type = 'button'; b.className = 'copy jr-try'; b.textContent = '▶ Try it'; b.title = 'Open in the Java editor';
       b.addEventListener('click', function (e) {
         e.stopPropagation();
         var card = bar.closest('.qcard'), h = card && card.querySelector('h3');
-        toggle(true); example(h ? h.textContent : 'Example from the notes', code.textContent, '', ok[key(code.textContent)]);
+        toggle(true); example(h ? h.textContent : 'Example from the notes', code.textContent, '', it.on, it.throwing);
       });
       bar.insertBefore(b, bar.querySelector('.copy'));
     });

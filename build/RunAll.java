@@ -24,7 +24,7 @@ public class RunAll {
                     notes.getDiagnostics().stream().filter(d -> d.getKind() == Diagnostic.Kind.ERROR).forEach(d -> got.writeBytes(("DOES NOT COMPILE " + d.getLineNumber() + ": " + d.getMessage(Locale.ENGLISH) + "\n").getBytes(StandardCharsets.UTF_8)));
                 } else try (var loader = new URLClassLoader(new URL[]{out.toUri().toURL()})) {
                     System.setOut(new PrintStream(got, true, "UTF-8"));
-                    var main = loader.loadClass("Main").getDeclaredMethod("main", String[].class);
+                    var main = loader.loadClass(Files.exists(out.resolve("Demo.class")) ? "Demo" : "Main").getDeclaredMethod("main", String[].class);
                     main.setAccessible(true);
                     main.invoke(null, (Object) new String[0]);
                 } catch (Throwable t) { got.writeBytes(("FAILED " + (t.getCause() == null ? t : t.getCause())).getBytes(StandardCharsets.UTF_8)); }
