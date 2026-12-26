@@ -585,3 +585,7 @@ a.btn:hover { text-decoration: none; }
 }
 @media print { .jr, .jr-try { display: none !important; } .java-open main, .java-open .site-foot { margin-right: 0; } }
 @media (max-width: 480px) { .topbar { gap: 8px; padding: 0 10px; } .top-link { padding: 8px 5px; } }
+
+/* Programming Practice: a heading above each group */
+.q-group { margin: 26px 0 4px; font-size: 19px; }
+.q-group:first-child { margin-top: 6px; }

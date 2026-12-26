@@ -94,6 +94,8 @@
   }
   // what an example leaves out: classes LeetCode provides, the employee list of the stream notes, last braces
   var HELP = {
+    employees: 'List<Employee> employees = Arrays.asList(\n    new Employee(1, "Asha", "IT", 95000),\n    new Employee(2, "Ravi", "IT", 70000),\n    new Employee(3, "Meera", "IT", 95000),\n    new Employee(4, "Karan", "IT", 60000),\n    new Employee(5, "Zoya", "IT", 82000),\n    new Employee(6, "Arjun", "IT", 48000),\n    new Employee(7, "Neha", "HR", 50000),\n    new Employee(8, "Vikram", "HR", 62000),\n    new Employee(9, "Priya", "HR", 62000),\n    new Employee(10, "Rohan", "Sales", 78000),\n    new Employee(11, "Sara", "Sales", 45000),\n    new Employee(12, "Dev", "Sales", 66000));',
+    Employee: 'class Employee {\n    private final int id;\n    private final String name, department;\n    private final double salary;\n    Employee(int id, String name, String department, double salary) {\n        this.id = id; this.name = name; this.department = department; this.salary = salary;\n    }\n    int getId() { return id; }\n    String getName() { return name; }\n    String getDepartment() { return department; }\n    double getSalary() { return salary; }\n    @Override public String toString() { return name; }\n}',
     ListNode: 'class ListNode {\n    int val;\n    ListNode next;\n    ListNode() { }\n    ListNode(int val) { this.val = val; }\n    ListNode(int val, ListNode next) { this.val = val; this.next = next; }\n}',
     TreeNode: 'class TreeNode {\n    int val;\n    TreeNode left, right;\n    TreeNode() { }\n    TreeNode(int val) { this.val = val; }\n    TreeNode(int val, TreeNode left, TreeNode right) { this.val = val; this.left = left; this.right = right; }\n}',
     emps: 'record Emp(String name, String dept, String city, int age, double salary) { }\n\nList<Emp> emps = List.of(\n    new Emp("Asha", "IT", "Pune", 30, 900),\n    new Emp("Ravi", "IT", "Delhi", 41, 700),\n    new Emp("Meera", "HR", "Pune", 35, 500),\n    new Emp("Karan", "HR", "Delhi", 28, 650),\n    new Emp("Zoya", "Sales", "Pune", 45, 800));'
@@ -105,6 +107,10 @@
     if (low === 0) while (depth-- > 0) code += '\n' + new Array(depth + 1).join('    ') + '}';
     ['ListNode', 'TreeNode'].forEach(function (c) { if (new RegExp('\\b' + c + '\\b').test(m) && !new RegExp('\\b(?:class|record)\\s+' + c + '\\b').test(m)) add.push(HELP[c]); });
     if (/\bemps\b/.test(m) && !/\bemps\s*(?:=|:|\)|,)/.test(m) && !/\b(?:class|record)\s+Emp\b/.test(m)) add.push(HELP.emps);
+    if (/\b[eE]mployees?\b/.test(m) && !/\b(?:class|record|interface)\s+Employee\b/.test(m) && /\bEmployee\b/.test(m)) {
+      if (/\bemployees\b/.test(m) && !/[\w>\]]\s+employees\s*[=:,)]/.test(m)) add.push(HELP.employees);
+      code += '\n\n' + HELP.Employee;
+    }
     if (!add.length) return code + '\n';
     var at = 0, im = /^[ \t]*(?:import|package)\s[^;]*;/gm, hit;
     while ((hit = im.exec(m))) at = hit.index + hit[0].length;

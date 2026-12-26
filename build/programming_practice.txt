@@ -1,0 +1,1736 @@
+# Programming Practice: 85 Java 8 Stream questions.  '@1' to '@5' are the groups; the order gives the numbers.
+# All code compiles on Java 8.  Each println shows its result in the comment, and build/check_practice.js runs them.
+# Code that uses "employees" gets the class and the list from HELP in assets/java.js.
+
+@1
+? Find duplicate characters in a string.
+Count each character, then keep the ones counted more than once.
+
+```java
+String s = "programming";
+
+Map<Character, Long> count = s.chars()
+    .mapToObj(c -> (char) c)
+    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()));
+
+List<Character> duplicates = count.entrySet().stream()
+    .filter(e -> e.getValue() > 1)
+    .map(Map.Entry::getKey)
+    .collect(Collectors.toList());
+
+System.out.println(duplicates);   // [r, g, m]
+```
+
+- `s.chars()` gives an `IntStream`, so `mapToObj(c -> (char) c)` turns the numbers back into characters.
+- `LinkedHashMap` keeps the order in which the characters appear. A plain `HashMap` does not promise any order.
+
+> I group the characters with counting(), then filter the entries whose count is above one. It is O(n).
+
+? Find the first non-repeating character in a string.
+Count in a `LinkedHashMap`, so the first entry with count 1 is also the first in the string.
+
+```java
+String s = "swiss";
+
+Optional<Character> first = s.chars()
+    .mapToObj(c -> (char) c)
+    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()))
+    .entrySet().stream()
+    .filter(e -> e.getValue() == 1)
+    .map(Map.Entry::getKey)
+    .findFirst();
+
+System.out.println(first.get());   // w
+```
+
+There is also a shorter way without a map. It is O(n²) in the worst case, because `indexOf` scans the string again for each character.
+
+```java
+String s = "swiss";
+String first = s.chars()
+    .filter(c -> s.indexOf(c) == s.lastIndexOf(c))
+    .mapToObj(c -> String.valueOf((char) c))
+    .findFirst().orElse("none");
+System.out.println(first);   // w
+```
+
+> The key point is LinkedHashMap: it keeps insertion order, so findFirst() gives the first unique character. I use orElse() in real code, because every character may repeat.
+
+? Find the first repeating character in a string.
+"First repeating" can mean two things, so ask the interviewer which one they want.
+
+```java
+String s = "abcdba";
+
+// Meaning 1: the earliest character that appears again somewhere (a)
+Character firstInString = s.chars()
+    .mapToObj(c -> (char) c)
+    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()))
+    .entrySet().stream()
+    .filter(e -> e.getValue() > 1)
+    .map(Map.Entry::getKey)
+    .findFirst().orElse(null);
+System.out.println(firstInString);   // a
+
+// Meaning 2: the character whose second copy is met first (b)
+Set<Integer> seen = new HashSet<>();
+String secondCopyFirst = s.chars()
+    .filter(c -> !seen.add(c))
+    .mapToObj(c -> String.valueOf((char) c))
+    .findFirst().orElse("none");
+System.out.println(secondCopyFirst);   // b
+```
+
+`Set.add` returns false when the value is already there, which is what the second version uses. That lambda changes a set outside the stream, so use it only on a sequential stream.
+
+> I first ask which meaning is wanted. For the usual one I count into a LinkedHashMap and take the first entry with a count above one.
+
+? Count the occurrence of each character in a string.
+This is `groupingBy` with `counting`.
+
+```java
+String s = "banana";
+
+Map<Character, Long> count = s.chars()
+    .mapToObj(c -> (char) c)
+    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()));
+
+System.out.println(count);   // {b=1, a=3, n=2}
+```
+
+- To ignore case, call `s.toLowerCase().chars()`.
+- To skip spaces, add `.filter(c -> !Character.isWhitespace(c))` before `mapToObj`.
+- For sorted keys, use `TreeMap::new`.
+
+> groupingBy(Function.identity(), counting()) gives a Map<Character, Long>. The count is a Long, not an Integer.
+
+? Find the maximum occurring character in a string.
+Count, then take the entry with the largest value.
+
+```java
+String s = "success";
+
+Map.Entry<Character, Long> top = s.chars()
+    .mapToObj(c -> (char) c)
+    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()))
+    .entrySet().stream()
+    .max(Map.Entry.comparingByValue())
+    .get();
+
+System.out.println(top.getKey() + " = " + top.getValue());   // s = 3
+```
+
+When two characters tie, `max` returns the first one it meets in today's JDKs, but the documentation does not promise that. If ties matter, say what should happen: for example, add `.thenComparing(...)` or collect all the characters with the top count.
+
+> Count with groupingBy, then max(Map.Entry.comparingByValue()). I also say what happens on a tie.
+
+? Find the second-highest occurring character.
+Sort the counts from high to low, skip one entry and take the next.
+
+```java
+String s = "aaabbc";
+
+Character second = s.chars()
+    .mapToObj(c -> (char) c)
+    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()))
+    .entrySet().stream()
+    .sorted(Map.Entry.<Character, Long>comparingByValue().reversed())
+    .skip(1)
+    .map(Map.Entry::getKey)
+    .findFirst().orElse(null);
+
+System.out.println(second);   // b
+```
+
+- `Map.Entry.<Character, Long>comparingByValue()` needs the types written out, because `reversed()` stops the compiler from working them out.
+- If two characters share the top count, this returns one of those two. Question 22 handles that with distinct frequencies.
+
+> Sort the entries by value in reverse, skip(1), findFirst(). Then I mention ties before the interviewer does.
+
+? Reverse a string using Java Streams.
+Read the characters from the last index to the first.
+
+```java
+String s = "stream";
+
+String reversed = IntStream.rangeClosed(1, s.length())
+    .mapToObj(i -> String.valueOf(s.charAt(s.length() - i)))
+    .collect(Collectors.joining());
+
+System.out.println(reversed);   // maerts
+```
+
+A shorter version uses `reduce`. It builds a new string at every step, so it is O(n²).
+
+```java
+String s = "stream";
+String reversed = Arrays.stream(s.split("")).reduce("", (result, c) -> c + result);
+System.out.println(reversed);   // maerts
+```
+
+> In real code I use new StringBuilder(s).reverse(). With streams I walk the indexes backwards and join, which stays O(n).
+
+? Check whether a string is a palindrome.
+Compare each character with its partner from the other end. Only half of the string needs checking.
+
+```java
+String s = "A man, a plan, a canal: Panama";
+String clean = s.toLowerCase().replaceAll("[^a-z0-9]", "");
+
+boolean palindrome = IntStream.range(0, clean.length() / 2)
+    .allMatch(i -> clean.charAt(i) == clean.charAt(clean.length() - 1 - i));
+
+System.out.println(palindrome);   // true
+```
+
+- `allMatch` stops at the first pair that differs.
+- An empty string gives true, because `allMatch` on an empty stream is true.
+
+> I use IntStream.range over half of the length with allMatch. It creates no reversed copy and it stops early.
+
+? Remove duplicate characters while preserving insertion order.
+`distinct()` keeps the first copy of each element and leaves the order alone.
+
+```java
+String s = "programming";
+
+String unique = s.chars()
+    .distinct()
+    .mapToObj(c -> String.valueOf((char) c))
+    .collect(Collectors.joining());
+
+System.out.println(unique);   // progamin
+```
+
+> distinct() on an ordered stream is stable, so it keeps the first occurrence. Inside, it remembers what it has seen, so it needs O(n) memory.
+
+? Find all non-repeating characters in a string.
+The same count as before, this time keeping every entry whose count is exactly 1.
+
+```java
+String s = "programming";
+
+List<Character> unique = s.chars()
+    .mapToObj(c -> (char) c)
+    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()))
+    .entrySet().stream()
+    .filter(e -> e.getValue() == 1)
+    .map(Map.Entry::getKey)
+    .collect(Collectors.toList());
+
+System.out.println(unique);   // [p, o, a, i, n]
+```
+
+> This is different from distinct(). distinct() keeps one copy of every character, and this drops each character that appears twice.
+
+? Count vowels and consonants in a string.
+Keep the letters, then split them into two groups.
+
+```java
+String s = "Hello World 2024";
+
+Map<Boolean, Long> count = s.toLowerCase().chars()
+    .filter(c -> c >= 'a' && c <= 'z')
+    .mapToObj(c -> (char) c)
+    .collect(Collectors.partitioningBy(c -> "aeiou".indexOf(c) >= 0, Collectors.counting()));
+
+System.out.println("Vowels: " + count.get(true));        // Vowels: 3
+System.out.println("Consonants: " + count.get(false));   // Consonants: 7
+```
+
+> partitioningBy fits here because there are exactly two groups. I filter the letters first, or digits and spaces would count as consonants.
+
+? Separate letters, digits and special characters.
+Give each character a group name, then join the characters of each group.
+
+```java
+String s = "a1@b2#c3";
+
+Map<String, String> parts = s.chars()
+    .mapToObj(c -> (char) c)
+    .collect(Collectors.groupingBy(
+        c -> Character.isLetter(c) ? "letters" : Character.isDigit(c) ? "digits" : "special",
+        LinkedHashMap::new,
+        Collectors.mapping(String::valueOf, Collectors.joining())));
+
+System.out.println(parts);   // {letters=abc, digits=123, special=@#}
+```
+
+Spaces end up under "special" here. Filter them out first if they should not count.
+
+> One groupingBy pass does it, with mapping and joining as the downstream collector. Three separate filters would read the string three times.
+
+? Convert lowercase characters to uppercase using Streams.
+`Character.toUpperCase` leaves characters that are not lowercase letters as they are.
+
+```java
+String s = "java 8 Streams";
+
+String upper = s.chars()
+    .map(Character::toUpperCase)
+    .mapToObj(c -> String.valueOf((char) c))
+    .collect(Collectors.joining());
+
+System.out.println(upper);   // JAVA 8 STREAMS
+```
+
+For a list of words, use `map(String::toUpperCase)`:
+
+```java
+List<String> words = Arrays.asList("spring", "boot");
+System.out.println(words.stream().map(String::toUpperCase).collect(Collectors.toList()));   // [SPRING, BOOT]
+```
+
+> In real code s.toUpperCase() is enough. The stream version shows that map() works on the int code of each character.
+
+? Find the sum of digits present in a string.
+Keep the digits, turn each one into its number, and add.
+
+```java
+String s = "a1b2c34";
+
+int sum = s.chars()
+    .filter(Character::isDigit)
+    .map(Character::getNumericValue)
+    .sum();
+
+System.out.println(sum);   // 10
+```
+
+This adds single digits: 1 + 2 + 3 + 4. To add whole numbers (1 + 2 + 34), split on everything that is not a digit:
+
+```java
+String s = "a1b2c34";
+int sum = Arrays.stream(s.split("\\D+"))
+    .filter(x -> !x.isEmpty())
+    .mapToInt(Integer::parseInt)
+    .sum();
+System.out.println(sum);   // 37
+```
+
+> The usual mistake is adding the character code: '1' is 49. Character.getNumericValue(c), or c - '0', gives the real digit.
+
+? Find the minimum occurring character.
+Count, then use `min` on the values.
+
+```java
+String s = "aabbbc";
+
+Map.Entry<Character, Long> least = s.chars()
+    .mapToObj(c -> (char) c)
+    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()))
+    .entrySet().stream()
+    .min(Map.Entry.comparingByValue())
+    .get();
+
+System.out.println(least);   // c=1
+```
+
+> The same as the maximum, with min(). On a tie I ask what the interviewer wants: any one of them, the earliest, or all of them.
+
+? Find the longest word in a sentence.
+Split on spaces and compare by length.
+
+```java
+String sentence = "Streams make collection processing simple";
+
+String longest = Arrays.stream(sentence.trim().split("\\s+"))
+    .max(Comparator.comparingInt(String::length))
+    .orElse("");
+
+System.out.println(longest);   // collection
+```
+
+"collection" and "processing" both have 10 letters, and the first one is returned. The documentation of `max` does not promise that, so `reduce((a, b) -> b.length() > a.length() ? b : a)` says it clearly.
+
+> max(Comparator.comparingInt(String::length)). split("\\s+") handles several spaces in a row.
+
+? Find duplicate words in a sentence.
+Group the words in lowercase and keep the counts above 1.
+
+```java
+String sentence = "Java is fast and java is popular";
+
+List<String> duplicates = Arrays.stream(sentence.toLowerCase().split("\\s+"))
+    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()))
+    .entrySet().stream()
+    .filter(e -> e.getValue() > 1)
+    .map(Map.Entry::getKey)
+    .collect(Collectors.toList());
+
+System.out.println(duplicates);   // [java, is]
+```
+
+> The same pattern as duplicate characters, with words as keys. I ask if the case matters, and lowercase first when it does not.
+
+? Sort characters alphabetically in a string.
+`sorted()` on the `IntStream` sorts by character code.
+
+```java
+String s = "streams";
+
+String sorted = s.chars()
+    .sorted()
+    .mapToObj(c -> String.valueOf((char) c))
+    .collect(Collectors.joining());
+
+System.out.println(sorted);   // aemrsst
+```
+
+Capital letters come before small ones, because 'A' is 65 and 'a' is 97. To ignore case, sort strings instead:
+
+```java
+String s = "bAcB";
+String sorted = Arrays.stream(s.split(""))
+    .sorted(String.CASE_INSENSITIVE_ORDER)
+    .collect(Collectors.joining());
+System.out.println(sorted);   // AbBc
+```
+
+> sorted() on chars() sorts plain ints, so nothing is boxed. It is O(n log n).
+
+? Check whether two strings are anagrams.
+Two strings are anagrams when their sorted characters are the same.
+
+```java
+String a = "Listen", b = "Silent";
+
+Function<String, String> key = s -> s.toLowerCase().chars()
+    .filter(c -> !Character.isWhitespace(c))
+    .sorted()
+    .mapToObj(c -> String.valueOf((char) c))
+    .collect(Collectors.joining());
+
+System.out.println(key.apply(a).equals(key.apply(b)));   // true
+```
+
+Comparing counts avoids the sort, so it is O(n):
+
+```java
+String a = "listen", b = "silent";
+Function<String, Map<Integer, Long>> count = s -> s.chars().boxed()
+    .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
+System.out.println(count.apply(a).equals(count.apply(b)));   // true
+```
+
+> Sorting is O(n log n) and easy to read. Counting is O(n). I check the lengths first, because different lengths can never be anagrams.
+
+? Find the longest word starting with a particular character.
+Filter by the first letter, then take the longest.
+
+```java
+String sentence = "Spring services scale with simple stateless servers";
+char start = 's';
+
+Optional<String> longest = Arrays.stream(sentence.split("\\s+"))
+    .filter(w -> Character.toLowerCase(w.charAt(0)) == start)
+    .max(Comparator.comparingInt(String::length));
+
+System.out.println(longest.orElse("none"));   // stateless
+```
+
+> Filter first, so max() compares fewer words. The result is an Optional, because no word may start with that letter.
+
+? Find the second non-repeating character.
+Keep the characters with count 1, skip the first and take the next.
+
+```java
+String s = "swiss tea";
+
+Optional<Character> second = s.chars()
+    .filter(c -> !Character.isWhitespace(c))
+    .mapToObj(c -> (char) c)
+    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()))
+    .entrySet().stream()
+    .filter(e -> e.getValue() == 1)
+    .map(Map.Entry::getKey)
+    .skip(1)
+    .findFirst();
+
+System.out.println(second.get());   // i
+```
+
+> The same as the first non-repeating character, plus skip(1). For the n-th one it is skip(n - 1).
+
+? Find the character with the second-highest distinct frequency.
+Group the characters by their count in a sorted map. The second key is the second-highest frequency, and ties stay together.
+
+```java
+String s = "aaabbbccd";   // a=3, b=3, c=2, d=1
+
+Map<Character, Long> count = s.chars()
+    .mapToObj(c -> (char) c)
+    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()));
+
+TreeMap<Long, List<Character>> byFrequency = count.entrySet().stream()
+    .collect(Collectors.groupingBy(
+        e -> e.getValue(),
+        () -> new TreeMap<Long, List<Character>>(Comparator.reverseOrder()),
+        Collectors.mapping(e -> e.getKey(), Collectors.toList())));
+
+System.out.println(byFrequency);   // {3=[a, b], 2=[c], 1=[d]}
+System.out.println(byFrequency.values().stream().skip(1).findFirst().get());   // [c]
+```
+
+A simple `skip(1)` on the sorted entries would return b, which has the highest frequency, not the second-highest.
+
+> "Distinct" means equal counts share one place. So I turn the map around: frequency to characters, in a reversed TreeMap, and take the second entry.
+
+? Find the first word containing duplicate characters.
+A word has duplicates when its number of distinct characters is smaller than its length.
+
+```java
+String sentence = "Java code should be small";
+
+String first = Arrays.stream(sentence.split("\\s+"))
+    .filter(w -> w.toLowerCase().chars().distinct().count() < w.length())
+    .findFirst()
+    .orElse("none");
+
+System.out.println(first);   // Java
+```
+
+> chars().distinct().count() < length() is a neat test for a repeated character. findFirst() stops at the first match, so the other words are not checked.
+
+? Group words based on their length.
+The key is the length of the word.
+
+```java
+List<String> words = Arrays.asList("java", "code", "api", "stream", "map", "lambda");
+
+Map<Integer, List<String>> byLength = words.stream()
+    .collect(Collectors.groupingBy(String::length, TreeMap::new, Collectors.toList()));
+
+System.out.println(byLength);   // {3=[api, map], 4=[java, code], 6=[stream, lambda]}
+```
+
+> groupingBy(String::length). I pass TreeMap::new when the lengths should come out in order.
+
+? Find the most frequently occurring word in a sentence.
+Count the words, then take the entry with the largest value.
+
+```java
+String sentence = "the cat and the dog and the bird";
+
+String top = Arrays.stream(sentence.split("\\s+"))
+    .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()))
+    .entrySet().stream()
+    .max(Map.Entry.comparingByValue())
+    .map(Map.Entry::getKey)
+    .orElse("");
+
+System.out.println(top);   // the
+```
+
+> groupingBy with counting(), then max by value. map() on the Optional takes the key without calling get().
+
+? Find the first character occurring exactly twice.
+The filter is `== 2`, and `LinkedHashMap` keeps the order.
+
+```java
+String s = "programming";
+
+Character first = s.chars()
+    .mapToObj(c -> (char) c)
+    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()))
+    .entrySet().stream()
+    .filter(e -> e.getValue() == 2)
+    .map(Map.Entry::getKey)
+    .findFirst().orElse(null);
+
+System.out.println(first);   // r
+```
+
+> e.getValue() == 2 is safe, because the Long is unboxed to compare it with a number. Comparing two Long objects with == is the bug to avoid.
+
+? Find all characters occurring exactly twice.
+The same filter, with a list at the end instead of `findFirst`.
+
+```java
+String s = "aabbbccd";
+
+List<Character> twice = s.chars()
+    .mapToObj(c -> (char) c)
+    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()))
+    .entrySet().stream()
+    .filter(e -> e.getValue() == 2)
+    .map(Map.Entry::getKey)
+    .collect(Collectors.toList());
+
+System.out.println(twice);   // [a, c]
+```
+
+> Exactly twice is == 2. Duplicates in general would be > 1, which also includes b here.
+
+? Find the longest substring without repeating characters.
+The best answer is a sliding window with a loop. A window depends on earlier steps, so it does not suit a stream.
+
+```java
+static String longestUnique(String s) {
+    Map<Character, Integer> last = new HashMap<>();
+    int start = 0, bestStart = 0, bestLength = 0;
+    for (int end = 0; end < s.length(); end++) {
+        Integer seen = last.put(s.charAt(end), end);
+        if (seen != null && seen >= start) start = seen + 1;   // move past the earlier copy
+        if (end - start + 1 > bestLength) { bestStart = start; bestLength = end - start + 1; }
+    }
+    return s.substring(bestStart, bestStart + bestLength);
+}
+
+System.out.println(longestUnique("abcabcbb"));   // abc
+System.out.println(longestUnique("pwwkew"));     // wke
+```
+
+If the interviewer insists on streams, try every substring. It is short, but O(n³):
+
+```java
+String s = "abcabcbb";
+String best = IntStream.range(0, s.length()).boxed()
+    .flatMap(i -> IntStream.rangeClosed(i + 1, s.length()).mapToObj(j -> s.substring(i, j)))
+    .filter(x -> x.chars().distinct().count() == x.length())
+    .reduce("", (a, b) -> b.length() > a.length() ? b : a);
+System.out.println(best);   // abc
+```
+
+> I would use a sliding window: O(n) time, one pass. I can write a stream version, but I say clearly that it is slower.
+
+? Generate all permutations of a string.
+Take each character as the first one, and add the permutations of the rest.
+
+```java
+static Stream<String> permutations(String s) {
+    if (s.length() <= 1) return Stream.of(s);
+    return IntStream.range(0, s.length()).boxed()
+        .flatMap(i -> permutations(s.substring(0, i) + s.substring(i + 1))
+            .map(rest -> s.charAt(i) + rest));
+}
+
+System.out.println(permutations("abc").collect(Collectors.toList()));   // [abc, acb, bac, bca, cab, cba]
+System.out.println(permutations("aab").distinct().collect(Collectors.toList()));   // [aab, aba, baa]
+```
+
+A string of n characters has n! permutations, so 10 characters already give 3,628,800.
+
+> It is recursion with flatMap: fix one character, permute the rest. I add distinct() when letters can repeat.
+
+? Check whether a string contains only digits.
+Check that it is not empty, and that every character is a digit.
+
+```java
+Predicate<String> onlyDigits = s -> !s.isEmpty() && s.chars().allMatch(c -> c >= '0' && c <= '9');
+
+System.out.println(onlyDigits.test("12345"));   // true
+System.out.println(onlyDigits.test("12a45"));   // false
+System.out.println(onlyDigits.test(""));        // false
+```
+
+- Without the empty check, `""` would give true, because `allMatch` on an empty stream is true.
+- `Character::isDigit` also accepts digits of other scripts, such as Hindi digits. The range check accepts only 0 to 9.
+
+> allMatch stops at the first character that is not a digit. The trap is the empty string.
+
+? Count the total number of words in a sentence.
+Split on spaces and count the parts that are not empty.
+
+```java
+String sentence = "  Java   streams are lazy ";
+
+long words = Arrays.stream(sentence.split("\\s+"))
+    .filter(w -> !w.isEmpty())
+    .count();
+
+System.out.println(words);   // 4
+```
+
+Leading spaces make `split` return an empty first element, so the filter matters. `trim()` before the split also works, but an empty sentence then still gives one empty word.
+
+> split("\\s+"), filter out empty strings, count(). count() returns a long.
+
+? Find the most frequent word ignoring case sensitivity.
+Change every word to lowercase before grouping. Removing punctuation helps too.
+
+```java
+String text = "Java is great. I like JAVA, and java likes me.";
+
+Map.Entry<String, Long> top = Arrays.stream(text.toLowerCase().split("[^a-z0-9]+"))
+    .filter(w -> !w.isEmpty())
+    .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()))
+    .entrySet().stream()
+    .max(Map.Entry.comparingByValue())
+    .get();
+
+System.out.println(top);   // java=3
+```
+
+> I put all words in the same case first, then count. Splitting on everything that is not a letter or digit makes "JAVA," and "java" the same word.
+
+? Find common characters between two strings.
+Put the characters of the second string in a set, then filter the first string with it.
+
+```java
+String a = "stream", b = "master class";
+
+Set<Integer> inB = b.chars().boxed().collect(Collectors.toSet());
+
+String common = a.chars()
+    .distinct()
+    .filter(inB::contains)
+    .mapToObj(c -> String.valueOf((char) c))
+    .collect(Collectors.joining());
+
+System.out.println(common);   // stream
+```
+
+> A set makes each lookup O(1), so the whole answer is O(n + m). Calling b.indexOf(c) for each character would be O(n × m).
+
+? Remove all whitespace from a string.
+Drop every character that is whitespace.
+
+```java
+String s = " Java \t 8  Streams\n";
+
+String clean = s.chars()
+    .filter(c -> !Character.isWhitespace(c))
+    .mapToObj(c -> String.valueOf((char) c))
+    .collect(Collectors.joining());
+
+System.out.println(clean);   // Java8Streams
+```
+
+> Without streams it is s.replaceAll("\\s+", ""). Note that trim() removes spaces only at the two ends.
+
+? Find characters present in the first string but not in the second.
+The opposite filter of the common characters.
+
+```java
+String a = "programming", b = "gaming";
+
+Set<Integer> inB = b.chars().boxed().collect(Collectors.toSet());
+
+String onlyInA = a.chars()
+    .distinct()
+    .filter(c -> !inB.contains(c))
+    .mapToObj(c -> String.valueOf((char) c))
+    .collect(Collectors.joining());
+
+System.out.println(onlyInA);   // pro
+```
+
+> It is a set difference: keep what the set of the second string does not contain.
+
+@2
+? Find the second-highest number in a list.
+Remove duplicates, sort from high to low, skip one.
+
+```java
+List<Integer> numbers = Arrays.asList(10, 45, 45, 30, 22);
+
+Optional<Integer> second = numbers.stream()
+    .distinct()
+    .sorted(Comparator.reverseOrder())
+    .skip(1)
+    .findFirst();
+
+System.out.println(second.get());   // 30
+```
+
+Without `distinct()` the answer would be 45 again.
+
+> distinct, sorted in reverse, skip(1), findFirst. It is O(n log n). A loop that remembers the two largest numbers does it in O(n).
+
+? Find the third-highest number in a list.
+The same steps with `skip(2)`.
+
+```java
+List<Integer> numbers = Arrays.asList(10, 45, 45, 30, 22);
+
+Integer third = numbers.stream()
+    .distinct()
+    .sorted(Comparator.reverseOrder())
+    .skip(2)
+    .findFirst()
+    .orElse(null);
+
+System.out.println(third);   // 22
+```
+
+For any position, write it once:
+
+```java
+static Optional<Integer> nthHighest(List<Integer> list, int n) {
+    return list.stream().distinct().sorted(Comparator.reverseOrder()).skip(n - 1).findFirst();
+}
+
+System.out.println(nthHighest(Arrays.asList(10, 45, 45, 30, 22), 3));   // Optional[22]
+System.out.println(nthHighest(Arrays.asList(10, 45), 3));               // Optional.empty
+```
+
+> The n-th highest is skip(n - 1). The Optional covers a list with fewer distinct numbers.
+
+? Separate even and odd numbers.
+Two groups by a yes or no test means `partitioningBy`.
+
+```java
+List<Integer> numbers = Arrays.asList(1, 2, 3, 4, 5, 6);
+
+Map<Boolean, List<Integer>> parts = numbers.stream()
+    .collect(Collectors.partitioningBy(n -> n % 2 == 0));
+
+System.out.println("Even: " + parts.get(true));    // Even: [2, 4, 6]
+System.out.println("Odd: " + parts.get(false));    // Odd: [1, 3, 5]
+```
+
+> partitioningBy(n -> n % 2 == 0). I test for even, because n % 2 == 1 is false for negative odd numbers: -3 % 2 is -1.
+
+? Find numbers starting with digit 1.
+Turn each number into text and check the start.
+
+```java
+List<Integer> numbers = Arrays.asList(10, 15, 8, 49, 25, 98, 32, 1, 121);
+
+List<Integer> result = numbers.stream()
+    .filter(n -> String.valueOf(Math.abs(n)).startsWith("1"))
+    .collect(Collectors.toList());
+
+System.out.println(result);   // [10, 15, 1, 121]
+```
+
+> String.valueOf(n).startsWith("1"). Math.abs handles negative numbers such as -12.
+
+? Find duplicate numbers in a list.
+`Set.add` returns false when the number is already in the set.
+
+```java
+List<Integer> numbers = Arrays.asList(5, 3, 5, 8, 3, 5);
+
+Set<Integer> seen = new HashSet<>();
+Set<Integer> duplicates = numbers.stream()
+    .filter(n -> !seen.add(n))
+    .collect(Collectors.toCollection(LinkedHashSet::new));
+
+System.out.println(duplicates);   // [5, 3]
+```
+
+The version without outside state is safe for parallel streams too:
+
+```java
+List<Integer> numbers = Arrays.asList(5, 3, 5, 8, 3, 5);
+
+List<Integer> duplicates = numbers.stream()
+    .collect(Collectors.groupingBy(Function.identity(), LinkedHashMap::new, Collectors.counting()))
+    .entrySet().stream()
+    .filter(e -> e.getValue() > 1)
+    .map(Map.Entry::getKey)
+    .collect(Collectors.toList());
+
+System.out.println(duplicates);   // [5, 3]
+```
+
+> I know both ways. The Set way is short but changes shared state, so I prefer groupingBy with counting().
+
+? Find the sum of squares of even numbers.
+Filter, square, add.
+
+```java
+List<Integer> numbers = Arrays.asList(1, 2, 3, 4, 5, 6);
+
+int sum = numbers.stream()
+    .filter(n -> n % 2 == 0)
+    .mapToInt(n -> n * n)
+    .sum();
+
+System.out.println(sum);   // 56
+```
+
+> mapToInt gives an IntStream, which has sum() and avoids boxing. For large values I use mapToLong(n -> (long) n * n), or the int overflows.
+
+? Find all prime numbers from a list.
+A number is prime when it is above 1 and nothing from 2 up to its square root divides it.
+
+```java
+static boolean isPrime(int n) {
+    return n > 1 && IntStream.rangeClosed(2, (int) Math.sqrt(n)).noneMatch(i -> n % i == 0);
+}
+
+List<Integer> numbers = Arrays.asList(1, 2, 3, 4, 17, 20, 23, 25);
+
+List<Integer> primes = numbers.stream()
+    .filter(n -> isPrime(n))
+    .collect(Collectors.toList());
+
+System.out.println(primes);   // [2, 3, 17, 23]
+```
+
+> noneMatch stops at the first divisor, and checking up to the square root is enough. 1 is not a prime number.
+
+? Calculate the average of numbers in a list.
+`average()` gives an `OptionalDouble`, because an empty list has no average.
+
+```java
+List<Integer> numbers = Arrays.asList(10, 20, 30, 45);
+
+double average = numbers.stream()
+    .mapToInt(Integer::intValue)
+    .average()
+    .orElse(0);
+
+System.out.println(average);   // 26.25
+```
+
+`Collectors.averagingInt` gives the same result, and returns 0.0 for an empty list. When you also need the sum, smallest and largest, use statistics:
+
+```java
+IntSummaryStatistics stats = Stream.of(10, 20, 30, 45).mapToInt(Integer::intValue).summaryStatistics();
+System.out.println(stats.getMin() + " " + stats.getMax() + " " + stats.getSum() + " " + stats.getAverage());   // 10 45 105 26.25
+```
+
+> mapToInt().average().orElse(0). The OptionalDouble makes me decide what an empty list means.
+
+@3
+? Convert a list into a map and handle duplicate keys.
+`toMap` takes a key function, a value function and, for duplicates, a merge function.
+
+```java
+List<String> words = Arrays.asList("apple", "bat", "avocado", "ball", "cat");
+
+// key: first letter, and on a duplicate keep the first word
+Map<Character, String> first = words.stream()
+    .collect(Collectors.toMap(w -> w.charAt(0), w -> w, (oldValue, newValue) -> oldValue, LinkedHashMap::new));
+System.out.println(first);   // {a=apple, b=bat, c=cat}
+
+// or join them
+Map<Character, String> joined = words.stream()
+    .collect(Collectors.toMap(w -> w.charAt(0), w -> w, (x, y) -> x + "+" + y, LinkedHashMap::new));
+System.out.println(joined);   // {a=apple+avocado, b=bat+ball, c=cat}
+```
+
+- Without the merge function, a duplicate key throws `IllegalStateException: Duplicate key`.
+- A null value throws `NullPointerException`, even though `HashMap` itself allows null values.
+- To keep every value for a key, use `groupingBy`.
+
+> The third argument of toMap decides what happens on a duplicate key. Without it I get an IllegalStateException.
+
+? Group employees by department.
+The department is the key, and each key holds a list of employees.
+
+```java
+Map<String, List<Employee>> byDepartment = employees.stream()
+    .collect(Collectors.groupingBy(Employee::getDepartment, TreeMap::new, Collectors.toList()));
+
+System.out.println(byDepartment.get("HR"));      // [Neha, Vikram, Priya]
+System.out.println(byDepartment.get("Sales"));   // [Rohan, Sara, Dev]
+```
+
+To keep only the names, map inside each group:
+
+```java
+Map<String, List<String>> names = employees.stream()
+    .collect(Collectors.groupingBy(Employee::getDepartment, TreeMap::new,
+        Collectors.mapping(Employee::getName, Collectors.toList())));
+
+System.out.println(names);   // {HR=[Neha, Vikram, Priya], IT=[Asha, Ravi, Meera, Karan, Zoya, Arjun], Sales=[Rohan, Sara, Dev]}
+```
+
+> groupingBy(Employee::getDepartment) gives Map<String, List<Employee>>. The second collector changes what each group holds.
+
+? Find the highest-paid employee.
+`max` with a comparator on salary.
+
+```java
+Optional<Employee> top = employees.stream()
+    .max(Comparator.comparingDouble(Employee::getSalary));
+
+System.out.println(top.get());   // Asha
+```
+
+Asha and Meera both earn 95000. To get everyone with the top salary:
+
+```java
+double highest = employees.stream().mapToDouble(Employee::getSalary).max().orElse(0);
+List<Employee> all = employees.stream()
+    .filter(e -> e.getSalary() == highest)
+    .collect(Collectors.toList());
+System.out.println(all);   // [Asha, Meera]
+```
+
+> max(Comparator.comparingDouble(Employee::getSalary)). It is O(n), so it beats sorting the whole list. I ask whether ties should all be returned.
+
+? Find the second-highest-paid employee with distinct salary.
+Find the second distinct salary first, then the employees who earn it.
+
+```java
+Optional<Double> second = employees.stream()
+    .map(Employee::getSalary)
+    .distinct()
+    .sorted(Comparator.reverseOrder())
+    .skip(1)
+    .findFirst();
+System.out.println(second.get());   // 82000.0
+
+List<Employee> result = employees.stream()
+    .filter(e -> e.getSalary() == second.get())
+    .collect(Collectors.toList());
+System.out.println(result);   // [Zoya]
+```
+
+Sorting employees and calling `skip(1)` would return Meera, who earns the same as Asha.
+
+> The word "distinct" matters: I run distinct() on the salaries, not on the employees. Then I look up who earns the second one.
+
+? Find the highest-paid employee in each department.
+Group by department and take the maximum inside each group.
+
+```java
+Map<String, Employee> top = employees.stream()
+    .collect(Collectors.groupingBy(Employee::getDepartment, TreeMap::new,
+        Collectors.collectingAndThen(
+            Collectors.maxBy(Comparator.comparingDouble(Employee::getSalary)),
+            Optional::get)));
+
+System.out.println(top);   // {HR=Vikram, IT=Asha, Sales=Rohan}
+```
+
+`toMap` with a merge function does the same in fewer words:
+
+```java
+Map<String, Employee> top = employees.stream()
+    .collect(Collectors.toMap(Employee::getDepartment, Function.identity(),
+        BinaryOperator.maxBy(Comparator.comparingDouble(Employee::getSalary)), TreeMap::new));
+
+System.out.println(top);   // {HR=Vikram, IT=Asha, Sales=Rohan}
+```
+
+> maxBy gives an Optional, so I unwrap it with collectingAndThen. Optional::get is safe here, because a group always has at least one employee.
+
+? Count employees in each department.
+`groupingBy` with `counting`.
+
+```java
+Map<String, Long> count = employees.stream()
+    .collect(Collectors.groupingBy(Employee::getDepartment, TreeMap::new, Collectors.counting()));
+
+System.out.println(count);   // {HR=3, IT=6, Sales=3}
+```
+
+> It is SELECT department, COUNT(*) FROM employee GROUP BY department. counting() returns a Long.
+
+? Find departments having more than five employees.
+Count first, then filter the counts, like HAVING in SQL.
+
+```java
+List<String> big = employees.stream()
+    .collect(Collectors.groupingBy(Employee::getDepartment, TreeMap::new, Collectors.counting()))
+    .entrySet().stream()
+    .filter(e -> e.getValue() > 5)
+    .map(Map.Entry::getKey)
+    .collect(Collectors.toList());
+
+System.out.println(big);   // [IT]
+```
+
+> groupingBy is GROUP BY, and the filter on entrySet() is HAVING COUNT(*) > 5.
+
+? Calculate average salary department-wise.
+Use `averagingDouble` as the downstream collector.
+
+```java
+Map<String, Double> average = employees.stream()
+    .collect(Collectors.groupingBy(Employee::getDepartment, TreeMap::new,
+        Collectors.averagingDouble(Employee::getSalary)));
+
+System.out.println(average);   // {HR=58000.0, IT=75000.0, Sales=63000.0}
+```
+
+> groupingBy with averagingDouble. For the sum, average, smallest and largest together, I use summarizingDouble.
+
+? Sort employees by salary and then by name.
+Chain comparators with `thenComparing`.
+
+```java
+List<Employee> sorted = employees.stream()
+    .sorted(Comparator.comparingDouble(Employee::getSalary).thenComparing(Employee::getName))
+    .collect(Collectors.toList());
+
+System.out.println(sorted.subList(0, 6));   // [Sara, Arjun, Neha, Karan, Priya, Vikram]
+```
+
+Priya and Vikram both earn 62000, so the name decides. For the highest salary first, but names still from A to Z:
+
+```java
+List<Employee> sorted = employees.stream()
+    .sorted(Comparator.comparingDouble(Employee::getSalary).reversed().thenComparing(Employee::getName))
+    .collect(Collectors.toList());
+
+System.out.println(sorted.subList(0, 3));   // [Asha, Meera, Zoya]
+```
+
+> The place of reversed() matters: it reverses everything before it. At the end of the chain it would reverse the names too.
+
+? Find employees earning more than their department's average salary.
+It needs two steps: first the averages, then a filter that looks up the right one.
+
+```java
+Map<String, Double> average = employees.stream()
+    .collect(Collectors.groupingBy(Employee::getDepartment, Collectors.averagingDouble(Employee::getSalary)));
+
+List<Employee> above = employees.stream()
+    .filter(e -> e.getSalary() > average.get(e.getDepartment()))
+    .collect(Collectors.toList());
+
+System.out.println(above);   // [Asha, Meera, Zoya, Vikram, Priya, Rohan, Dev]
+```
+
+The averages are IT 75000, HR 58000 and Sales 63000.
+
+> I compute the averages once, outside the filter. Computing them inside the filter would repeat the work for each employee, which is O(n²).
+
+? Flatten a list of lists into a single list.
+`flatMap` replaces each inner list with its elements.
+
+```java
+List<List<Integer>> lists = Arrays.asList(
+    Arrays.asList(1, 2), Arrays.asList(3, 4, 5), Collections.<Integer>emptyList(), Arrays.asList(6));
+
+List<Integer> flat = lists.stream()
+    .flatMap(List::stream)
+    .collect(Collectors.toList());
+
+System.out.println(flat);   // [1, 2, 3, 4, 5, 6]
+```
+
+If an inner list can be null, add `.filter(Objects::nonNull)` before `flatMap`.
+
+> map(List::stream) would give a Stream of Streams. flatMap opens each one, so I get one flat Stream. Empty lists simply disappear.
+
+? Find the top three highest-paid employees in each department.
+Group by department, then sort and limit inside each group.
+
+```java
+Map<String, List<Employee>> top3 = employees.stream()
+    .collect(Collectors.groupingBy(Employee::getDepartment, TreeMap::new,
+        Collectors.collectingAndThen(Collectors.toList(), list -> list.stream()
+            .sorted(Comparator.comparingDouble(Employee::getSalary).reversed())
+            .limit(3)
+            .collect(Collectors.toList()))));
+
+System.out.println(top3);   // {HR=[Vikram, Priya, Neha], IT=[Asha, Meera, Zoya], Sales=[Rohan, Dev, Sara]}
+```
+
+You can also sort before grouping, because `groupingBy` keeps the order inside each group. Then only `limit(3)` is needed in the last step.
+
+> collectingAndThen lets me post-process each group. In SQL this is ROW_NUMBER() OVER (PARTITION BY department ORDER BY salary DESC).
+
+@4
+? Find all pairs of numbers whose sum equals a given target.
+Check every pair once by starting the second index after the first.
+
+```java
+List<Integer> numbers = Arrays.asList(2, 4, 3, 5, 7, 8, -1);
+int target = 7;
+
+List<List<Integer>> pairs = IntStream.range(0, numbers.size()).boxed()
+    .flatMap(i -> IntStream.range(i + 1, numbers.size())
+        .filter(j -> numbers.get(i) + numbers.get(j) == target)
+        .mapToObj(j -> Arrays.asList(numbers.get(i), numbers.get(j))))
+    .collect(Collectors.toList());
+
+System.out.println(pairs);   // [[2, 5], [4, 3], [8, -1]]
+```
+
+That is O(n²). With distinct numbers, a set brings it down to O(n):
+
+```java
+List<Integer> numbers = Arrays.asList(2, 4, 3, 5, 7, 8, -1);
+int target = 7;
+Set<Integer> all = new HashSet<>(numbers);
+
+List<String> pairs = numbers.stream()
+    .filter(n -> n < target - n && all.contains(target - n))   // n < its partner, so each pair comes once
+    .map(n -> n + "+" + (target - n))
+    .collect(Collectors.toList());
+
+System.out.println(pairs);   // [2+5, 3+4, -1+8]
+```
+
+> I show the O(n²) version first and then improve it with a set to O(n). I also ask if the numbers can repeat, because the set version ignores repeats.
+
+? Group anagrams together from a list of strings.
+Anagrams have the same letters, so the sorted letters make a good key.
+
+```java
+List<String> words = Arrays.asList("eat", "tea", "tan", "ate", "nat", "bat");
+
+Function<String, String> key = w -> {
+    char[] letters = w.toCharArray();
+    Arrays.sort(letters);
+    return new String(letters);
+};
+
+Collection<List<String>> groups = words.stream()
+    .collect(Collectors.groupingBy(key, LinkedHashMap::new, Collectors.toList()))
+    .values();
+
+System.out.println(groups);   // [[eat, tea, ate], [tan, nat], [bat]]
+```
+
+> groupingBy with the sorted word as the key. For n words of length k it is O(n × k log k). A count of 26 letters as the key makes it O(n × k).
+
+? Find the three most frequently occurring words in a paragraph.
+Count the words, sort by count from high to low, and break ties by the word itself.
+
+```java
+String paragraph = "Java streams are lazy. Streams process data, and streams keep Java code short. Data is data.";
+
+List<String> top3 = Arrays.stream(paragraph.toLowerCase().split("[^a-z0-9]+"))
+    .filter(w -> !w.isEmpty())
+    .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()))
+    .entrySet().stream()
+    .sorted(Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+    .limit(3)
+    .map(e -> e.getKey() + "=" + e.getValue())
+    .collect(Collectors.toList());
+
+System.out.println(top3);   // [data=3, streams=3, java=2]
+```
+
+> Without the second comparator, the order of words with the same count is random, and a test can fail now and then. For millions of words, a heap of size 3 avoids sorting everything.
+
+? Convert employees into a map using employee ID and handle duplicate IDs.
+The merge function decides which employee stays. Here the higher salary wins.
+
+```java
+List<Employee> list = Arrays.asList(
+    new Employee(1, "Asha", "IT", 95000),
+    new Employee(2, "Ravi", "IT", 70000),
+    new Employee(1, "Asha K", "IT", 99000));
+
+Map<Integer, Employee> byId = list.stream()
+    .collect(Collectors.toMap(Employee::getId, Function.identity(),
+        (a, b) -> a.getSalary() >= b.getSalary() ? a : b, LinkedHashMap::new));
+
+System.out.println(byId);   // {1=Asha K, 2=Ravi}
+```
+
+| You want on a duplicate ID | Merge function |
+| Keep the first | (a, b) -> a |
+| Keep the last | (a, b) -> b |
+| Fail with a clear message | (a, b) -> { throw new IllegalStateException("Duplicate ID " + a.getId()); } |
+| Keep all | Use groupingBy(Employee::getId) |
+
+> A duplicate ID is often a data error, so I ask before I hide it with a merge function. Failing with a clear message may be the right choice.
+
+? Find employees earning above their department average using Stream API.
+Question 53 used two steps. Here the whole answer is one pipeline: group, compute the average of each group, and flatten what is left.
+
+```java
+Map<String, List<Employee>> above = employees.stream()
+    .collect(Collectors.groupingBy(Employee::getDepartment, TreeMap::new,
+        Collectors.collectingAndThen(Collectors.toList(), group -> {
+            double average = group.stream().mapToDouble(Employee::getSalary).average().orElse(0);
+            return group.stream().filter(e -> e.getSalary() > average).collect(Collectors.toList());
+        })));
+
+System.out.println(above);   // {HR=[Vikram, Priya], IT=[Asha, Meera, Zoya], Sales=[Rohan, Dev]}
+
+List<Employee> flat = above.values().stream().flatMap(List::stream).collect(Collectors.toList());
+System.out.println(flat);    // [Vikram, Priya, Asha, Meera, Zoya, Rohan, Dev]
+```
+
+> Both versions are O(n). I prefer the two-step one, a map of averages and then a filter, because it is easier to read and keeps the original order.
+
+@5
+? What is the difference between `map()` and `flatMap()`?
+| Point | map() | flatMap() |
+| Result for each element | Exactly one value | A stream of zero or more values |
+| Function returns | A value R | A Stream<R> |
+| Nested data | Stays nested | Becomes one flat stream |
+| Typical use | Employee to name | List of lists to one list |
+
+```java
+List<String> lines = Arrays.asList("a b", "c d e");
+
+System.out.println(lines.stream().map(l -> l.split(" ").length).collect(Collectors.toList()));             // [2, 3]
+System.out.println(lines.stream().flatMap(l -> Arrays.stream(l.split(" "))).collect(Collectors.toList())); // [a, b, c, d, e]
+```
+
+> map is one to one. flatMap is one to many, and it removes one level of nesting.
+
+? What is the difference between `findFirst()` and `findAny()`?
+| Point | findFirst() | findAny() |
+| Returns | The first element in stream order | Any element |
+| Sequential stream | First element | Usually the first, but not promised |
+| Parallel stream | Must respect the order, so it can be slower | Whichever thread finds one first |
+| Use it when | The order matters | Any match is fine |
+
+```java
+List<Integer> numbers = Arrays.asList(3, 8, 5, 12, 6);
+
+System.out.println(numbers.stream().filter(n -> n > 5).findFirst().get());   // 8
+System.out.println(numbers.parallelStream().filter(n -> n > 5).findAny().isPresent());   // true
+```
+
+> Both return an Optional and both are short-circuit. The difference shows in parallel streams, where findAny is free to return any match.
+
+? What is the difference between `reduce()` and `collect()`?
+| Point | reduce() | collect() |
+| Idea | Combines values into a new value each time | Adds values to a changeable container |
+| Works with | Immutable values: sums, products, max | List, Map, Set, StringBuilder |
+| Joining many strings | Slow, a new String at each step | Fast with Collectors.joining() |
+| Parallel | Needs an associative function | Each thread gets its own container |
+
+```java
+List<Integer> numbers = Arrays.asList(1, 2, 3, 4);
+
+System.out.println(numbers.stream().reduce(0, Integer::sum));   // 10
+System.out.println(numbers.stream().map(String::valueOf).collect(Collectors.joining("-")));   // 1-2-3-4
+```
+
+> reduce is for one immutable result, collect is for filling a container. Adding to an ArrayList inside reduce is wrong, and it breaks in parallel.
+
+? Can a Stream be reused after a terminal operation?
+No. A stream can be used once. A second use throws `IllegalStateException`.
+
+```java
+Stream<String> stream = Stream.of("a", "b", "c");
+System.out.println(stream.count());   // 3
+
+try {
+    stream.forEach(System.out::println);
+} catch (IllegalStateException e) {
+    System.out.println(e.getMessage());   // stream has already been operated upon or closed
+}
+```
+
+When you need the pipeline twice, keep a `Supplier` that makes a new stream each time:
+
+```java
+Supplier<Stream<Integer>> evens = () -> Stream.of(1, 2, 3, 4).filter(n -> n % 2 == 0);
+
+System.out.println(evens.get().count());   // 2
+System.out.println(evens.get().mapToInt(n -> n).sum());   // 6
+```
+
+> A stream holds no data. It is a one-time walk over a source, so I create a new stream from the collection, or use a Supplier.
+
+? What is the difference between `peek()` and `map()`?
+| Point | peek() | map() |
+| Takes | Consumer, returns nothing | Function, returns a value |
+| Elements after it | The same ones | The new values |
+| Meant for | Looking, mostly while debugging | Changing the data |
+| Safe to depend on | No, it may be skipped | Yes |
+
+```java
+List<Integer> result = Stream.of(1, 2)
+    .peek(n -> n = n * 10)      // changes only the local variable
+    .map(n -> n + 1)
+    .collect(Collectors.toList());
+
+System.out.println(result);   // [2, 3]
+```
+
+From Java 9, `count()` can skip `peek` completely when it already knows the size of the source.
+
+> map changes the stream, peek only looks at it. I use peek for debugging and never for business logic.
+
+? How does `parallelStream()` work internally?
+1. The source is cut into parts by its `Spliterator`, using `trySplit()`.
+2. Each part becomes a task in the common `ForkJoinPool`.
+3. The calling thread and the pool's worker threads run the pipeline on the parts. Idle threads steal tasks from busy ones.
+4. The partial results are combined, two at a time, into the final result.
+
+```java
+int sum = IntStream.rangeClosed(1, 1000).parallel().sum();
+System.out.println(sum);   // 500500
+
+List<Integer> squares = Arrays.asList(1, 2, 3, 4).parallelStream()
+    .map(n -> n * n)
+    .collect(Collectors.toList());
+System.out.println(squares);   // [1, 4, 9, 16]
+```
+
+- By default the common pool has one thread fewer than the number of CPU cores, because the calling thread works too.
+- `ArrayList`, arrays and `IntStream.range` split well. `LinkedList` and `Stream.iterate` split badly.
+- `collect(toList())` keeps the order even in parallel.
+
+> It uses fork/join on the common pool, which the whole application shares. So I use it only for large, CPU-heavy work with independent elements, never for database or HTTP calls, and I measure first.
+
+? What is lazy evaluation in Streams?
+Intermediate operations such as `filter` and `map` only describe the work. Nothing runs until a terminal operation starts. Then the elements go through the whole pipeline one at a time.
+
+```java
+List<String> log = new ArrayList<>();
+
+Stream<Integer> stream = Stream.of(1, 2, 3, 4)
+    .filter(n -> { log.add("filter " + n); return n % 2 == 0; })
+    .map(n -> { log.add("map " + n); return n * 10; });
+
+System.out.println(log);   // []
+System.out.println(stream.findFirst().get());   // 20
+System.out.println(log);   // [filter 1, filter 2, map 2]
+```
+
+3 and 4 were never looked at, because `findFirst` already had its answer.
+
+> Lazy means no work without a terminal operation, and no more work than needed. That is also what makes infinite streams possible.
+
+? What are short-circuit operations?
+They can finish without looking at every element.
+
+| Operation | Kind | Stops when |
+| findFirst(), findAny() | Terminal | An element is found |
+| anyMatch() | Terminal | One element matches |
+| allMatch() | Terminal | One element does not match |
+| noneMatch() | Terminal | One element matches |
+| limit(n) | Intermediate | n elements have passed |
+| takeWhile(), from Java 9 | Intermediate | One element does not match |
+
+```java
+AtomicInteger checked = new AtomicInteger();
+boolean found = Stream.of(5, 12, 7, 20)
+    .anyMatch(n -> { checked.incrementAndGet(); return n > 10; });
+
+System.out.println(found + " after " + checked.get() + " checks");   // true after 2 checks
+```
+
+> They work like && and ||. An infinite stream needs one of them, or it never ends.
+
+? What is the difference between `groupingBy()` and `partitioningBy()`?
+| Point | groupingBy() | partitioningBy() |
+| Splits by | Any key from a function | A yes or no test (Predicate) |
+| Result | Map<K, List<T>> | Map<Boolean, List<T>> |
+| Number of groups | As many as there are keys | Always two |
+| Empty groups | The key is missing | true and false are always there |
+
+```java
+List<Integer> numbers = Arrays.asList(1, 3, 5);
+
+System.out.println(numbers.stream().collect(Collectors.groupingBy(n -> n % 2 == 0)));       // {false=[1, 3, 5]}
+System.out.println(numbers.stream().collect(Collectors.partitioningBy(n -> n % 2 == 0)));   // {false=[1, 3, 5], true=[]}
+```
+
+> For a yes or no split I use partitioningBy, because get(true) never returns null. For anything else, groupingBy.
+
+? How do you handle duplicate keys in `Collectors.toMap()`?
+Pass a merge function as the third argument. Without it, a duplicate key throws `IllegalStateException`.
+
+```java
+List<String> words = Arrays.asList("java", "kafka", "junit");
+
+try {
+    words.stream().collect(Collectors.toMap(w -> w.charAt(0), w -> w));
+} catch (IllegalStateException e) {
+    System.out.println("Duplicate key");   // Duplicate key
+}
+
+Map<Character, String> merged = words.stream()
+    .collect(Collectors.toMap(w -> w.charAt(0), w -> w, (a, b) -> a + ", " + b, TreeMap::new));
+System.out.println(merged);   // {j=java, junit, k=kafka}
+```
+
+- Keep the first: `(a, b) -> a`. Keep the last: `(a, b) -> b`. Add numbers: `Integer::sum`.
+- To keep all values, use `groupingBy`.
+- The fourth argument chooses the map: `LinkedHashMap::new` for insertion order, `TreeMap::new` for sorted keys.
+
+> I choose the merge function on purpose. (a, b) -> a can silently hide bad data.
+
+? How do you handle exceptions inside a Stream pipeline?
+Functional interfaces such as `Function` do not declare checked exceptions, so a lambda cannot throw one directly. There are three usual answers.
+
+**1. Catch it in a small method, and return an Optional or a default value**
+
+```java
+static Optional<Integer> parse(String s) {
+    try { return Optional.of(Integer.parseInt(s)); }
+    catch (NumberFormatException e) { return Optional.empty(); }
+}
+
+List<Integer> numbers = Stream.of("10", "abc", "20")
+    .map(s -> parse(s))
+    .filter(Optional::isPresent)
+    .map(Optional::get)
+    .collect(Collectors.toList());
+System.out.println(numbers);   // [10, 20]
+```
+
+**2. Wrap a checked exception in an unchecked one**
+
+```java
+interface ThrowingFunction<T, R> { R apply(T t) throws Exception; }
+
+static <T, R> Function<T, R> wrap(ThrowingFunction<T, R> f) {
+    return t -> {
+        try { return f.apply(t); }
+        catch (Exception e) { throw new RuntimeException(e); }
+    };
+}
+
+List<String> names = Stream.of("java.lang.String", "java.util.List")
+    .map(wrap(n -> Class.forName(n).getSimpleName()))
+    .collect(Collectors.toList());
+System.out.println(names);   // [String, List]
+```
+
+**3. Use a normal loop.** When each failure needs its own handling, a loop is easier to read.
+
+> One exception stops the whole pipeline. So I decide first: skip the bad element, collect the errors, or fail fast.
+
+? Why should shared mutable state be avoided in parallel Streams?
+Several threads change the same object at once, so updates get lost or the object breaks.
+
+```java
+int[] counter = {0};
+IntStream.range(0, 100000).parallel().forEach(i -> counter[0]++);   // wrong: counter[0]++ is not atomic
+System.out.println(counter[0] <= 100000);   // true
+
+long right = IntStream.range(0, 100000).parallel().filter(i -> i % 2 == 0).count();
+System.out.println(right);   // 50000
+```
+
+The first counter usually ends below 100000, with a different number on each run. Adding to a shared `ArrayList` can also lose elements or throw `ArrayIndexOutOfBoundsException`.
+
+- Use `collect`, `count`, `sum` or `reduce`. They give each thread its own part and combine the parts at the end.
+- A synchronized list or an `AtomicInteger` is correct, but the threads wait for each other, which removes much of the gain.
+
+> A stream lambda should have no side effects. I let collect() build the result instead of adding to a list from forEach.
+
+? What is the difference between `forEach()` and `forEachOrdered()`?
+| Point | forEach() | forEachOrdered() |
+| Order in a parallel stream | Not promised | The order of the source |
+| Sequential stream | In order in practice | In order |
+| Speed in parallel | Faster | Slower, threads wait for their turn |
+
+```java
+List<Integer> numbers = Arrays.asList(1, 2, 3, 4, 5);
+
+StringBuffer ordered = new StringBuffer();
+numbers.parallelStream().forEachOrdered(ordered::append);
+System.out.println(ordered);   // 12345
+
+StringBuffer any = new StringBuffer();
+numbers.parallelStream().forEach(any::append);
+System.out.println(any.length());   // 5
+```
+
+The second one also has 5 digits, but in any order, such as 35421.
+
+> They differ only in parallel. If I need forEachOrdered, I ask myself if the stream should be parallel at all.
+
+? What is the difference between `Stream.of()` and `Arrays.stream()`?
+| Point | Stream.of() | Arrays.stream() |
+| Input | Values, or an object array | An array only |
+| int[] gives | Stream<int[]> with one element | IntStream with each number |
+| Part of an array | No | Yes: Arrays.stream(array, from, to) |
+
+```java
+int[] numbers = {1, 2, 3, 4};
+
+System.out.println(Stream.of(numbers).count());                  // 1
+System.out.println(Arrays.stream(numbers).count());              // 4
+System.out.println(Arrays.stream(numbers, 1, 3).sum());          // 5
+System.out.println(Stream.of("a", "b").collect(Collectors.toList()));   // [a, b]
+```
+
+> The trap is a primitive array: Stream.of(int[]) treats the whole array as one element. For arrays I use Arrays.stream().
+
+? What is the difference between `IntStream`, `LongStream` and `DoubleStream`?
+| Point | IntStream | LongStream | DoubleStream |
+| Element | int | long | double |
+| range(), rangeClosed() | Yes | Yes | No |
+| sum() returns | int, can overflow | long | double |
+| average() returns | OptionalDouble | OptionalDouble | OptionalDouble |
+| Made with | mapToInt() | mapToLong() | mapToDouble() |
+
+```java
+System.out.println(IntStream.rangeClosed(1, 5).sum());               // 15
+System.out.println(IntStream.of(2000000000, 2000000000).sum());      // -294967296
+System.out.println(IntStream.of(2000000000, 2000000000).asLongStream().sum());   // 4000000000
+System.out.println(DoubleStream.of(1.5, 2.5).average().getAsDouble());           // 2.0
+```
+
+The second line shows the overflow of `int`.
+
+> All three avoid boxing, so they are faster than Stream<Integer> and have sum(), average() and summaryStatistics(). boxed() goes back to an object stream.
+
+? What is the difference between `sorted()` and `Comparator.comparing()`?
+They do different jobs and are used together. `sorted()` is the stream operation that sorts. `Comparator.comparing()` builds the rule it sorts by.
+
+| Point | sorted() | Comparator.comparing() |
+| What it is | An intermediate operation of Stream | A static method that returns a Comparator |
+| Sorts by itself | Yes | No |
+| Without arguments | Natural order; elements must be Comparable | Needs a key function |
+| Also used in | Streams only | List.sort, max, min, TreeMap |
+
+```java
+List<String> words = Arrays.asList("stream", "map", "java");
+
+System.out.println(words.stream().sorted().collect(Collectors.toList()));   // [java, map, stream]
+System.out.println(words.stream().sorted(Comparator.comparing(String::length)).collect(Collectors.toList()));   // [map, java, stream]
+```
+
+> sorted() with no comparator on objects that are not Comparable throws ClassCastException at run time. For int, long or double keys I use comparingInt and its relatives, which avoid boxing.
+
+? What is the difference between `limit()` and `skip()`?
+| Point | limit(n) | skip(n) |
+| Keeps | The first n elements | Everything after the first n |
+| Fewer than n elements | Keeps all of them | Gives an empty stream |
+| Short-circuit | Yes | No |
+
+```java
+List<Integer> numbers = Arrays.asList(1, 2, 3, 4, 5, 6, 7);
+
+System.out.println(numbers.stream().limit(3).collect(Collectors.toList()));   // [1, 2, 3]
+System.out.println(numbers.stream().skip(3).collect(Collectors.toList()));    // [4, 5, 6, 7]
+
+int page = 2, size = 3;   // page numbers start at 1
+System.out.println(numbers.stream().skip((page - 1) * size).limit(size).collect(Collectors.toList()));   // [4, 5, 6]
+```
+
+> Together they make pages: skip first, then limit. For database data I page in the query instead, so the rows are never loaded.
+
+? What is the difference between `anyMatch()`, `allMatch()` and `noneMatch()`?
+| Method | True when | Stops at | Empty stream |
+| anyMatch() | At least one matches | The first match | false |
+| allMatch() | Every element matches | The first that does not match | true |
+| noneMatch() | No element matches | The first match | true |
+
+```java
+List<Integer> numbers = Arrays.asList(2, 4, 7);
+
+System.out.println(numbers.stream().anyMatch(n -> n % 2 != 0));    // true
+System.out.println(numbers.stream().allMatch(n -> n % 2 == 0));    // false
+System.out.println(numbers.stream().noneMatch(n -> n > 10));       // true
+System.out.println(Stream.<Integer>empty().allMatch(n -> n > 0));  // true
+```
+
+> All three are terminal and short-circuit, and return a boolean. The trap is that allMatch on an empty stream is true.
+
+? What is `Collectors.collectingAndThen()`?
+It runs a collector, then applies one more function to the finished result.
+
+```java
+List<String> names = Stream.of("Asha", "Ravi")
+    .collect(Collectors.collectingAndThen(Collectors.toList(), Collections::unmodifiableList));
+
+try {
+    names.add("Zoya");
+} catch (UnsupportedOperationException e) {
+    System.out.println("The list is read-only");   // The list is read-only
+}
+```
+
+It is most useful inside `groupingBy`, where you cannot call a method on each group directly:
+
+```java
+Map<Integer, Integer> perLength = Stream.of("map", "api", "java", "map")
+    .collect(Collectors.groupingBy(String::length,
+        Collectors.collectingAndThen(Collectors.toSet(), Set::size)));
+System.out.println(perLength);   // {3=2, 4=1}
+```
+
+> Collect first, then finish. I use it for read-only lists, and to unwrap the Optional that maxBy gives inside groupingBy.
+
+? What is `Collectors.mapping()`?
+It changes each element before passing it to the next collector. It is mainly used inside `groupingBy`.
+
+```java
+List<String> words = Arrays.asList("java", "kafka", "junit", "jpa");
+
+Map<Character, List<String>> upper = words.stream()
+    .collect(Collectors.groupingBy(w -> w.charAt(0), TreeMap::new,
+        Collectors.mapping(String::toUpperCase, Collectors.toList())));
+
+System.out.println(upper);   // {j=[JAVA, JUNIT, JPA], k=[KAFKA]}
+```
+
+Calling `map` before `collect` would also change the value used for the key, and here the key would become a capital letter.
+
+> mapping() is map() for each group: for example, names by department instead of whole employees.
+
+? What is `Collectors.summingInt()`?
+It adds up an int value taken from each element. There are also `summingLong` and `summingDouble`.
+
+```java
+List<String> words = Arrays.asList("java", "api", "stream");
+
+System.out.println(words.stream().collect(Collectors.summingInt(String::length)));   // 13
+System.out.println(words.stream().mapToInt(String::length).sum());                  // 13
+
+Map<Boolean, Integer> letters = words.stream()
+    .collect(Collectors.partitioningBy(w -> w.length() > 3, Collectors.summingInt(String::length)));
+System.out.println(letters);   // {false=3, true=10}
+```
+
+> For a plain total, mapToInt().sum() is simpler. summingInt is for totals per group, like SUM with GROUP BY. It returns an Integer, so a big total can overflow.
+
+? What is `Collectors.averagingDouble()`?
+It gives the average of a double value taken from each element. The result is a `Double`.
+
+```java
+Map<String, Double> average = employees.stream()
+    .collect(Collectors.groupingBy(Employee::getDepartment, TreeMap::new,
+        Collectors.averagingDouble(Employee::getSalary)));
+System.out.println(average);   // {HR=58000.0, IT=75000.0, Sales=63000.0}
+
+System.out.println(Stream.<Double>empty().collect(Collectors.averagingDouble(d -> d)));   // 0.0
+```
+
+> On no elements it returns 0.0, while DoubleStream.average() returns an empty OptionalDouble. For money I do not use double at all, but BigDecimal.
+
+? What is `Collectors.joining()`?
+It joins strings into one. It has three forms.
+
+```java
+List<String> names = Arrays.asList("Asha", "Ravi", "Zoya");
+
+System.out.println(names.stream().collect(Collectors.joining()));                 // AshaRaviZoya
+System.out.println(names.stream().collect(Collectors.joining(", ")));             // Asha, Ravi, Zoya
+System.out.println(names.stream().collect(Collectors.joining(", ", "[", "]")));   // [Asha, Ravi, Zoya]
+```
+
+The elements must be text, so other types need `.map(String::valueOf)` first.
+
+> The arguments are the separator, the prefix and the suffix. It uses one builder inside, so it is much faster than reduce("", String::concat).
+
+? What is the difference between `HashMap` and `LinkedHashMap` when using `groupingBy()`?
+`groupingBy` returns a `HashMap` by default, which does not promise any order. Pass `LinkedHashMap::new` to keep the keys in the order they first appear.
+
+| Map | Order of the groups | How to get it |
+| HashMap | Not promised | groupingBy(key) |
+| LinkedHashMap | Order of first appearance | groupingBy(key, LinkedHashMap::new, toList()) |
+| TreeMap | Sorted by key | groupingBy(key, TreeMap::new, toList()) |
+
+```java
+List<String> words = Arrays.asList("stream", "java", "map", "code");
+
+Map<Integer, List<String>> asFound = words.stream()
+    .collect(Collectors.groupingBy(String::length, LinkedHashMap::new, Collectors.toList()));
+System.out.println(asFound);   // {6=[stream], 4=[java, code], 3=[map]}
+
+Map<Integer, List<String>> sorted = words.stream()
+    .collect(Collectors.groupingBy(String::length, TreeMap::new, Collectors.toList()));
+System.out.println(sorted);    // {3=[map], 4=[java, code], 6=[stream]}
+```
+
+> The first non-repeating character works only with LinkedHashMap. With HashMap it can pass a test by luck, because small keys often come out in a nice order.
+
+? How do Streams handle infinite data sources?
+`Stream.generate` and `Stream.iterate` can go on for ever. Because streams are lazy, elements are made only when they are asked for, so a short-circuit operation such as `limit` can stop them.
+
+```java
+System.out.println(Stream.iterate(1, n -> n * 2).limit(6).collect(Collectors.toList()));   // [1, 2, 4, 8, 16, 32]
+
+List<Integer> fibonacci = Stream.iterate(new int[]{0, 1}, f -> new int[]{f[1], f[0] + f[1]})
+    .limit(8)
+    .map(f -> f[0])
+    .collect(Collectors.toList());
+System.out.println(fibonacci);   // [0, 1, 1, 2, 3, 5, 8, 13]
+
+System.out.println(IntStream.iterate(1, n -> n + 1).filter(n -> n % 7 == 0).findFirst().getAsInt());   // 7
+```
+
+- `sorted()` on an infinite stream never finishes, because it needs every element first.
+- Put `limit` before `sorted`, not after it.
+- `count`, `forEach` and `collect` without a limit never end, or run out of memory.
+- Java 9 adds `takeWhile` and `iterate` with an end condition.
+
+> Laziness makes them possible, and short-circuiting makes them stop. limit(), findFirst(), findAny() and anyMatch() can end them.
