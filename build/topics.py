@@ -16,6 +16,8 @@ TOPICS = [
      'kw': r'\b(java ?(9|10|11|12|13|14|15|16|17|19|20|21|23|25)|records?|sealed|pattern matching|text blocks?|switch expression|virtual threads?|sequenced collection|var keyword|jshell|module system|jpms|structured concurrency|scoped value|lts)\b'},
     {'slug': 'concurrency', 'name': 'Multithreading & Concurrency', 'icon': '🧵', 'desc': 'Threads, synchronization, locks, executors, CompletableFuture, deadlocks.',
      'kw': r'\b(threads?|multithread\w*|multi-thread|concurren\w*|synchroniz\w*|volatile|deadlock|livelock|starvation|race condition|lock|reentrantlock|readwritelock|semaphore|countdownlatch|cyclicbarrier|executor|thread ?pool|callable|future|completablefuture|forkjoin|atomic|wait\(\)|notify|join\(\)|sleep|daemon|runnable|thread[- ]safe|threadlocal|happens-before|async)\b'},
+    {'slug': 'executors', 'name': 'Executor Framework', 'icon': '🏊', 'desc': 'Thread pools from easy to senior level: concepts and real scenarios, with examples you can run.',
+     'kw': r'(?!x)x'},   # filled only from executor_framework.txt
     {'slug': 'jvm', 'name': 'JVM, Memory & GC', 'icon': '⚙️', 'desc': 'JVM architecture, class loading, heap/stack/metaspace, garbage collection, performance tuning.',
      'kw': r'\b(jvm|garbage|gc|g1|zgc|heap|stack memory|metaspace|permgen|classloader|class loader|class loading|memory leak|outofmemory|stackoverflow|jit|bytecode|young generation|old generation|eden|survivor|program counter|heap dump|thread dump|profil\w*|memory model|string pool|stack|call stack|stack size|stackoverflowerror)\b'},
     {'slug': 'design-patterns', 'name': 'Design Patterns & SOLID', 'icon': '🧩', 'desc': 'SOLID, GoF patterns, clean design.',

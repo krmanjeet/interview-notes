@@ -106,6 +106,10 @@ Rebuild it after `python build/build.py` with: `python build/standalone.py`.
 
 The questions are in `build/programming_practice.txt`. After changing them, run `node build/check_practice.js` (needs a JDK, 21 or newer): it runs every example and compares what it prints with the answer.
 
+## Executor Framework
+
+50 questions on thread pools at three levels (easy, medium, senior), 30 of them real scenarios. They are in `build/executor_framework.txt`, and `node build/check_practice.js` runs their examples too. An example with a Spring annotation is shown but not run.
+
 ## Java editor
 
 Press **Java** in the top bar (or `J`) to write and run Java. The editor floats over the page, half of the screen high: drag its title bar up or down to move it, drag its top or bottom edge to change the height, and double-click the title bar to go back to half. The ◨ button puts it beside the notes instead.

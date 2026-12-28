@@ -325,11 +325,17 @@ def is_diff(q):
 KEEP_APART = {'Explain the difference between Docker container and Docker image.'}
 
 
+def lc_number(q):
+    m = re.match(r'(?i)lc ?(\d+)', q)
+    return m and m.group(1)
+
+
 def dedupe(entries):
     n = len(entries)
     toks = [norm_tokens(e['q']) for e in entries]
     keys = [' '.join(t) for t in toks]
     parent = list(range(n))
+    number = [lc_number(e['q']) for e in entries]     # of the group whose root it is
 
     def find(x):
         while parent[x] != x:
@@ -339,8 +345,9 @@ def dedupe(entries):
 
     def union(a, b):
         ra, rb = find(a), find(b)
-        if ra != rb:
+        if ra != rb and not (number[ra] and number[rb] and number[ra] != number[rb]):   # LC 21 is not LC 23
             parent[max(ra, rb)] = min(ra, rb)
+            number[min(ra, rb)] = number[ra] or number[rb]
 
     df = Counter()
     for t in toks:
@@ -762,9 +769,10 @@ def add_documents(questions, answers):
 def read_pack(name):
     """The text packs: '@group' sets the group, '? title' starts an entry, '= title' names a question that is
     already on the site, and the rest is the answer in the notes' small markdown."""
-    out, group = [], ''
+    out, group, code = [], '', False
     for line in open(os.path.join(ROOT, 'build', name), encoding='utf-8').read().split('\n'):
-        if line.startswith('@') and ' ' not in line:
+        code ^= line.startswith('```')       # an annotation in an example, such as @Bean, is not a group
+        if line.startswith('@') and ' ' not in line and not code:
             group = line[1:]
         elif line.startswith('? '):
             out.append({'group': group, 'q': line[2:].strip(), 'to': [], 'md': []})
@@ -868,18 +876,22 @@ def add_differences(questions, answers):
     return main_part + new + [q for q in questions if q['k'] != 'q']
 
 
-def add_practice(questions, answers):
-    """Programming Practice: no holds the question's number and g its group (1 to 5)."""
-    new = []
-    for n, e in enumerate(read_pack('programming_practice.txt'), 1):
+def add_practice(questions, answers, pack, prefix, topic, src):
+    """A question bank with its own page: no holds the question's number and g its group or level (from 1)."""
+    new, taken = [], {q['q'] for q in questions}
+    for n, e in enumerate(read_pack(pack), 1):
         code = '\n'.join(re.findall(r'```java\n(.*?)```', e['md'], re.S))
         blocks = md_to_blocks(e['md'])
-        q = pack_question('pp', e['q'], 'programming', 'Java 8 Stream API question bank', blocks)
+        q = pack_question(prefix, e['q'], topic, src, blocks)
         q['no'], q['g'] = n, int(e['group'])
-        answers['programming'][q['id']] = render_blocks(blocks + (md_to_blocks(EMPLOYEES) if 'employees.stream' in code else []))
+        if e['q'].startswith('Scenario:'):
+            q['sc'] = 1
+        if topic == 'executors':
+            assert e['q'] not in taken, 'already in the notes: ' + e['q']
+        answers[topic][q['id']] = render_blocks(blocks + (md_to_blocks(EMPLOYEES) if 'employees.stream' in code else []))
         new.append(q)
     assert len({q['id'] for q in new}) == len(new)
-    print(f'programming practice: {len(new)} added')
+    print(f'{topic}: {len(new)} added')
     return new + questions
 
 
@@ -1043,7 +1055,8 @@ def main():
     questions = add_documents(questions, answers)
     questions = add_java_notes(questions, answers)
     questions = add_differences(questions, answers)
-    questions = add_practice(questions, answers)
+    questions = add_practice(questions, answers, 'programming_practice.txt', 'pp', 'programming', 'Java 8 Stream API question bank')
+    questions = add_practice(questions, answers, 'executor_framework.txt', 'xf', 'executors', 'Executor framework question bank')
     add_animations(questions, answers)
 
     import more_notes
