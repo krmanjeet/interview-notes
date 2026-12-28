@@ -1,0 +1,1214 @@
+# Executor Framework: 50 questions.  '@1' easy, '@2' medium, '@3' senior; the order gives the numbers.
+# A title that starts with "Scenario:" also appears on the Scenario page.
+# Code runs on Java 8 unless it uses virtual threads.  build/check_practice.js runs it and compares the output comments.
+
+@1
+? What is the Executor framework, and what are its main parts?
+It separates the work (a task) from the way it is run (threads). You hand over tasks, and the framework creates, reuses and stops the threads.
+
+| Part | What it does |
+| Executor | One method: execute(Runnable) |
+| ExecutorService | Adds submit(), invokeAll(), invokeAny() and shutdown() |
+| ScheduledExecutorService | Adds a delay, or a repeat at a fixed rate or delay |
+| ThreadPoolExecutor | The normal pool, with all the settings |
+| ForkJoinPool | A pool for work that splits into smaller parts |
+| Executors | Factory methods that create ready-made pools |
+| Future | A handle to a result that comes later |
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(2);
+Future<Integer> answer = pool.submit(() -> 6 * 7);
+System.out.println(answer.get());   // 42
+pool.shutdown();
+```
+
+> The Executor framework separates submitting a task from running it. I submit Runnable or Callable tasks to an ExecutorService, get a Future, and shut the pool down at the end.
+
+? Why use a thread pool instead of creating a new thread for every task?
+Creating a thread costs time and memory: a platform thread usually reserves about 1 MB of stack. A pool reuses a few threads for many tasks, and it limits how many run at once.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(3);
+Set<String> names = ConcurrentHashMap.newKeySet();
+
+for (int i = 0; i < 100; i++) pool.execute(() -> names.add(Thread.currentThread().getName()));
+pool.shutdown();
+pool.awaitTermination(5, TimeUnit.SECONDS);
+
+System.out.println("100 tasks, at most 3 threads: " + (names.size() <= 3));   // 100 tasks, at most 3 threads: true
+```
+
+> Three reasons: threads are reused, the number of threads has a limit, and I get queueing, results and a clean shutdown for free.
+
+? What is the difference between the pools that `Executors` creates?
+| Method | Threads | Queue | Good for | Risk |
+| newFixedThreadPool(n) | Always up to n | Unbounded | A steady load | The queue can fill the memory |
+| newCachedThreadPool() | 0 to a huge number, idle ones end after 60 s | None, a direct hand-over | Many short tasks | Too many threads |
+| newSingleThreadExecutor() | 1 | Unbounded | Tasks in strict order | One slow task blocks the rest |
+| newScheduledThreadPool(n) | n core threads | Unbounded delay queue | Delayed and repeated tasks | An exception stops the repeat |
+| newWorkStealingPool() | Number of CPU cores | One per thread | Many small CPU tasks | No order; daemon threads |
+
+```java
+ThreadPoolExecutor fixed = (ThreadPoolExecutor) Executors.newFixedThreadPool(4);
+System.out.println(fixed.getCorePoolSize() + " to " + fixed.getMaximumPoolSize());   // 4 to 4
+
+ThreadPoolExecutor cached = (ThreadPoolExecutor) Executors.newCachedThreadPool();
+System.out.println(cached.getCorePoolSize() + ", queue: " + cached.getQueue().getClass().getSimpleName());   // 0, queue: SynchronousQueue
+
+fixed.shutdown();
+cached.shutdown();
+```
+
+> For production I create a ThreadPoolExecutor myself with a bounded queue, because fixed pools have an unbounded queue and cached pools have no real thread limit.
+
+? How do you run a task in a pool and get its result back?
+Submit a `Callable`. It can return a value and throw a checked exception. `get()` waits until the result is ready.
+
+```java
+ExecutorService pool = Executors.newSingleThreadExecutor();
+
+Callable<String> task = () -> {
+    Thread.sleep(100);          // slow work
+    return "Report ready";
+};
+Future<String> future = pool.submit(task);
+
+System.out.println("Doing other work");   // Doing other work
+System.out.println(future.get());         // Report ready
+System.out.println(future.isDone());      // true
+pool.shutdown();
+```
+
+> submit(Callable) returns a Future. get() blocks, so I do other work first, and in real code I always call get with a timeout.
+
+? What does `invokeAll()` do?
+It runs a list of tasks and waits until all of them are finished. The futures come back in the order of the list, not in the order of finishing.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(3);
+
+List<Callable<String>> tasks = Arrays.asList(
+    () -> { Thread.sleep(150); return "users"; },
+    () -> { Thread.sleep(50);  return "orders"; },
+    () -> "stock");
+
+List<String> results = new ArrayList<>();
+for (Future<String> f : pool.invokeAll(tasks)) results.add(f.get());
+
+System.out.println(results);   // [users, orders, stock]
+pool.shutdown();
+```
+
+> invokeAll blocks until every task is done or has failed. A failed task shows its exception only when I call get() on its future.
+
+? What does `invokeAny()` do?
+It returns the result of the first task that succeeds, and cancels the others. It is useful when several sources can give the same answer.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(3);
+
+String fastest = pool.invokeAny(Arrays.asList(
+    () -> { Thread.sleep(2000); return "server A"; },
+    () -> { Thread.sleep(50);   return "server B"; },
+    () -> { throw new IllegalStateException("server C is down"); }));
+
+System.out.println(fastest);   // server B
+pool.shutdownNow();
+```
+
+> invokeAny gives the first successful result, not simply the first to end. It throws ExecutionException only when every task has failed.
+
+? What is the difference between `shutdown()`, `shutdownNow()` and `awaitTermination()`?
+| Method | New tasks | Waiting tasks | Running tasks | Waits? |
+| shutdown() | Rejected | Still run | Finish | No |
+| shutdownNow() | Rejected | Returned in a list, not run | Interrupted | No |
+| awaitTermination(time) | Not changed | Not changed | Not changed | Yes, up to that time |
+
+```java
+ExecutorService pool = Executors.newSingleThreadExecutor();
+CountDownLatch started = new CountDownLatch(1);
+
+pool.submit(() -> { started.countDown(); Thread.sleep(60000); return null; });   // running
+pool.submit(() -> "second");                                                    // waiting
+pool.submit(() -> "third");                                                     // waiting
+started.await();
+
+List<Runnable> notStarted = pool.shutdownNow();
+System.out.println("Never started: " + notStarted.size());                      // Never started: 2
+System.out.println("Ended: " + pool.awaitTermination(5, TimeUnit.SECONDS));     // Ended: true
+```
+
+> I call shutdown(), then awaitTermination with a limit, and shutdownNow() only if that limit passes.
+
+? What happens when you submit a task after `shutdown()`?
+The pool refuses it with a `RejectedExecutionException`.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(2);
+pool.shutdown();
+
+try {
+    pool.submit(() -> "late");
+} catch (RejectedExecutionException e) {
+    System.out.println("Rejected, shutdown = " + pool.isShutdown());   // Rejected, shutdown = true
+}
+```
+
+> A pool cannot be restarted. The same exception also appears when a bounded queue and all threads are full.
+
+? Scenario: `main()` has finished, but the program keeps running. Why?
+Pool threads are not daemon threads by default. They wait for new tasks for ever, and the JVM ends only when no normal thread is left.
+
+**Fix:** shut the pool down in `finally`.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(2);
+try {
+    System.out.println(pool.submit(() -> "work done").get());   // work done
+} finally {
+    pool.shutdown();        // without this line the JVM stays alive
+}
+System.out.println(pool.isShutdown());   // true
+```
+
+- From Java 19, `ExecutorService` is `AutoCloseable`, so try-with-resources shuts it down and waits.
+- Daemon threads also let the JVM end, but it then stops them in the middle of their work.
+
+> Someone forgot shutdown(). I put it in finally, or let Spring manage the pool as a bean.
+
+? Scenario: You must send 100 emails, and sending them one by one is too slow. What do you do?
+Sending an email is mostly waiting for the network. So a small pool can send many at the same time.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(10);
+AtomicInteger sent = new AtomicInteger();
+
+for (int i = 1; i <= 100; i++) {
+    pool.execute(() -> {
+        // mailClient.send(...) goes here
+        sent.incrementAndGet();
+    });
+}
+pool.shutdown();                                  // no new tasks
+pool.awaitTermination(30, TimeUnit.SECONDS);      // wait for the 100
+System.out.println("Sent: " + sent.get());        // Sent: 100
+```
+
+With 200 ms for each email, one thread needs 20 seconds and ten threads need about 2 seconds.
+
+> I use a fixed pool of about 10 threads and check the mail server's own limit. If emails must not be lost on a crash, I put them in a table or a message queue first.
+
+? Scenario: Tasks come from many threads, but they must run one at a time and in order. Which executor?
+`newSingleThreadExecutor()`. It has one thread and a queue, so tasks run in the order in which they were submitted.
+
+```java
+ExecutorService log = Executors.newSingleThreadExecutor();
+List<String> file = new ArrayList<>();            // only one thread writes to it
+
+for (String line : Arrays.asList("open", "write", "close")) log.execute(() -> file.add(line));
+
+log.shutdown();
+log.awaitTermination(5, TimeUnit.SECONDS);
+System.out.println(file);   // [open, write, close]
+```
+
+If the thread dies because of an exception, the executor creates a new one and goes on with the next task.
+
+> A single-thread executor gives order without locks. If only the order for each customer matters, one thread for everything is a waste, and I would split the work by key.
+
+? Scenario: Clean a cache every few seconds in the background. How?
+Use a `ScheduledExecutorService`.
+
+```java
+ScheduledExecutorService timer = Executors.newScheduledThreadPool(1);
+CountDownLatch threeRuns = new CountDownLatch(3);
+
+timer.scheduleAtFixedRate(() -> {
+    // cache.removeExpired();
+    threeRuns.countDown();
+}, 0, 50, TimeUnit.MILLISECONDS);         // first run now, then every 50 ms
+
+System.out.println("Ran 3 times: " + threeRuns.await(5, TimeUnit.SECONDS));   // Ran 3 times: true
+timer.shutdownNow();
+```
+
+- Catch exceptions inside the task. An exception that gets out stops all later runs.
+- It replaces the old `java.util.Timer`, where one failed task stops every other task too.
+
+> scheduleAtFixedRate or scheduleWithFixedDelay. In Spring I would use @Scheduled, and with several servers a lock such as ShedLock, so the job runs only once.
+
+? What is the difference between `scheduleAtFixedRate()` and `scheduleWithFixedDelay()`?
+| Point | scheduleAtFixedRate | scheduleWithFixedDelay |
+| Time is counted from | The planned start of the last run | The end of the last run |
+| 2 s task, 5 s period | Starts at 0, 5, 10 | Starts at 0, 7, 14 |
+| 7 s task, 5 s period | Starts at 0, 7, 14: late, never two at once | Starts at 0, 12, 24 |
+| Good for | A clock, a heartbeat, metrics | Polling, cleaning, calls to a slow system |
+
+```java
+ScheduledExecutorService timer = Executors.newScheduledThreadPool(2);
+AtomicInteger running = new AtomicInteger(), most = new AtomicInteger();
+CountDownLatch runs = new CountDownLatch(4);
+
+timer.scheduleAtFixedRate(() -> {                 // the task (30 ms) is slower than the period (10 ms)
+    most.accumulateAndGet(running.incrementAndGet(), Math::max);
+    try { Thread.sleep(30); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+    running.decrementAndGet();
+    runs.countDown();
+}, 0, 10, TimeUnit.MILLISECONDS);
+
+runs.await();
+timer.shutdownNow();
+System.out.println("Most runs at the same time: " + most.get());   // Most runs at the same time: 1
+```
+
+> Fixed rate keeps the clock, fixed delay keeps the pause. Neither one ever runs the same task twice at the same time.
+
+? Scenario: A page needs the price, the stock and the reviews from three slow calls. How do you make it faster?
+The calls do not depend on each other. Start all three first, and only then wait.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(3);
+long start = System.nanoTime();
+
+Future<Integer> price   = pool.submit(() -> { Thread.sleep(300); return 500; });
+Future<Integer> stock   = pool.submit(() -> { Thread.sleep(300); return 12; });
+Future<Integer> reviews = pool.submit(() -> { Thread.sleep(300); return 87; });
+
+System.out.println(price.get() + ", " + stock.get() + ", " + reviews.get());   // 500, 12, 87
+
+long ms = (System.nanoTime() - start) / 1000000;
+System.out.println("Faster than one after another: " + (ms < 900));            // Faster than one after another: true
+pool.shutdown();
+```
+
+The usual mistake is `pool.submit(...).get()` on one line. It waits for each call before starting the next, so nothing runs in parallel.
+
+> Submit all, then get all. The total time is about the slowest call, not the sum.
+
+? Scenario: 10 threads add to a counter, and the total is wrong. Why, and how do you fix it?
+`count++` is three steps: read, add, write. Two threads can read the same value, and one of the additions is lost. An executor does not protect the data that its tasks share.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(10);
+AtomicInteger safe = new AtomicInteger();
+int[] unsafe = {0};
+
+for (int i = 0; i < 10000; i++) {
+    pool.execute(() -> {
+        unsafe[0]++;               // additions can get lost
+        safe.incrementAndGet();    // one step that cannot be divided
+    });
+}
+pool.shutdown();
+pool.awaitTermination(10, TimeUnit.SECONDS);
+
+System.out.println("Safe: " + safe.get());                       // Safe: 10000
+System.out.println("Unsafe is never higher: " + (unsafe[0] <= 10000));   // Unsafe is never higher: true
+```
+
+> It is a race condition. I use AtomicInteger or LongAdder, or better, let each task return its own count and add the results.
+
+@2
+? How does `ThreadPoolExecutor` decide between a new thread, the queue and rejection?
+1. Fewer threads than `corePoolSize`: create a new thread, even if others are idle.
+2. Otherwise: put the task in the queue.
+3. The queue is full and there are fewer threads than `maximumPoolSize`: create an extra thread.
+4. The queue is full and the maximum is reached: call the rejection handler.
+
+```java
+ThreadPoolExecutor pool = new ThreadPoolExecutor(1, 2, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(1));
+CountDownLatch hold = new CountDownLatch(1);
+Callable<Void> busy = () -> { hold.await(); return null; };
+List<String> steps = new ArrayList<>();
+
+for (int i = 1; i <= 4; i++) {
+    try {
+        pool.submit(busy);
+        steps.add("threads=" + pool.getPoolSize() + " queue=" + pool.getQueue().size());
+    } catch (RejectedExecutionException e) { steps.add("rejected"); }
+}
+System.out.println(steps);   // [threads=1 queue=0, threads=1 queue=1, threads=2 queue=1, rejected]
+
+hold.countDown();
+pool.shutdown();
+```
+
+> Core, then queue, then maximum, then reject. The surprise is that the queue comes before the extra threads, so with an unbounded queue the maximum is never used.
+
+? Which queue should a thread pool use?
+| Queue | Size | Effect |
+| ArrayBlockingQueue | Fixed | Memory is safe, and the pool can grow to its maximum |
+| LinkedBlockingQueue | Unbounded unless you give a size | Without a size, the pool never grows above core |
+| SynchronousQueue | 0, a direct hand-over | A free thread, a new thread, or rejection |
+| PriorityBlockingQueue | Unbounded | The most important task first |
+
+```java
+System.out.println(new LinkedBlockingQueue<Runnable>().remainingCapacity() == Integer.MAX_VALUE);   // true
+System.out.println(new ArrayBlockingQueue<Runnable>(100).remainingCapacity());                      // 100
+System.out.println(new SynchronousQueue<Runnable>().offer(() -> { }));                              // false
+```
+
+`offer` gives false on the last line because no thread is waiting to take the task. That is what makes a cached pool create a new thread.
+
+> A bounded queue is my default. Its size is a decision about waiting time: queue length × task time ÷ threads is how long the last task waits.
+
+? What are the four rejection policies of a thread pool?
+| Policy | What it does | When to use it |
+| AbortPolicy (default) | Throws RejectedExecutionException | The caller must know |
+| CallerRunsPolicy | The submitting thread runs the task | Slow the producer down |
+| DiscardPolicy | Drops the task silently | Data that may be lost, such as some metrics |
+| DiscardOldestPolicy | Drops the oldest waiting task, then tries again | Only the newest data matters |
+
+```java
+ThreadPoolExecutor pool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
+    new ArrayBlockingQueue<>(1), new ThreadPoolExecutor.CallerRunsPolicy());
+CountDownLatch hold = new CountDownLatch(1);
+String[] ranOn = new String[1];
+
+pool.submit(() -> { hold.await(); return null; });   // uses the only thread
+pool.submit(() -> "waits in the queue");             // fills the queue
+pool.execute(() -> ranOn[0] = Thread.currentThread().getName());   // no room left
+
+System.out.println("Third task ran on: " + ranOn[0]);   // Third task ran on: main
+hold.countDown();
+pool.shutdown();
+```
+
+> I like CallerRunsPolicy for batch work, because it slows the producer down. In a web server I prefer to fail fast with a 503, because the caller is a request thread.
+
+? Scenario: A task fails, but there is nothing in the log. What happened?
+`submit()` puts the exception into the `Future`. If nobody calls `get()`, nobody sees it. `execute()` lets the exception reach the thread's uncaught exception handler, which prints it.
+
+```java
+ExecutorService pool = Executors.newSingleThreadExecutor();
+Future<?> future = pool.submit(() -> { throw new IllegalStateException("payment failed"); });
+
+try {
+    future.get();
+} catch (ExecutionException e) {
+    System.out.println(e.getCause().getMessage());   // payment failed
+}
+pool.shutdown();
+```
+
+**Ways to fix it**
+
+- Call `get()` on every future, or catch and log inside the task.
+- Use `execute()` for tasks without a result.
+- Override `afterExecute` in one shared pool, so every failure is logged.
+
+> submit() hides the exception in the Future, and the real error is getCause() of the ExecutionException. It is one of the most common bugs with executors.
+
+? Scenario: One slow service makes the whole request wait. How do you put a limit on it?
+Call `get` with a time limit, cancel the task, and use a default value.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(2);
+Future<String> reviews = pool.submit(() -> { Thread.sleep(5000); return "87 reviews"; });
+
+String shown;
+try {
+    shown = reviews.get(100, TimeUnit.MILLISECONDS);
+} catch (TimeoutException e) {
+    reviews.cancel(true);                 // give the thread back to the pool
+    shown = "Reviews are not available now";
+}
+System.out.println(shown);                  // Reviews are not available now
+System.out.println(reviews.isCancelled());  // true
+pool.shutdown();
+```
+
+Without `cancel(true)` the task keeps its thread for 5 seconds, although nobody needs the answer any more.
+
+> get with a timeout, cancel(true), then a fallback. I also set the timeouts of the HTTP client itself, because many blocking socket reads ignore an interrupt.
+
+? How does `Future.cancel(true)` stop a running task?
+It cannot stop it by force. It interrupts the thread, and the task must react to that.
+
+- A task that has not started never runs.
+- Blocking methods such as `sleep`, `wait` and `queue.take()` throw `InterruptedException`.
+- A loop that only computes must check `Thread.currentThread().isInterrupted()`.
+
+```java
+ExecutorService pool = Executors.newSingleThreadExecutor();
+CountDownLatch started = new CountDownLatch(1), stopped = new CountDownLatch(1);
+
+Future<?> job = pool.submit(() -> {
+    started.countDown();
+    long n = 0;
+    while (!Thread.currentThread().isInterrupted()) n++;   // the check makes it stoppable
+    stopped.countDown();
+});
+
+started.await();
+System.out.println(job.cancel(true));                    // true
+System.out.println(stopped.await(5, TimeUnit.SECONDS));  // true
+pool.shutdown();
+```
+
+> Cancelling is cooperative. If I catch InterruptedException and cannot throw it on, I call Thread.currentThread().interrupt() again, so the information is not lost.
+
+? Scenario: A scheduled job ran for days and then stopped without any error. Why?
+One run threw an exception. `ScheduledExecutorService` then cancels all later runs, and keeps the exception inside the future.
+
+```java
+ScheduledExecutorService timer = Executors.newScheduledThreadPool(1);
+AtomicInteger runs = new AtomicInteger();
+
+ScheduledFuture<?> job = timer.scheduleAtFixedRate(() -> {
+    if (runs.incrementAndGet() == 2) throw new IllegalStateException("database is down");
+}, 0, 20, TimeUnit.MILLISECONDS);
+
+try {
+    job.get();                                          // ends only when the job is dead
+} catch (ExecutionException e) {
+    System.out.println(e.getCause().getMessage());      // database is down
+}
+Thread.sleep(100);
+System.out.println("Runs: " + runs.get());              // Runs: 2
+timer.shutdown();
+```
+
+**Fix:** put the whole body in `try { … } catch (Exception e) { log.error("job failed", e); }`.
+
+> An exception that gets out of a scheduled task stops the schedule silently. I catch everything inside the task, and add an alert for "last successful run is too old".
+
+? How do you give pool threads a useful name?
+Pass a `ThreadFactory`. A name such as `order-1` in a log or a thread dump tells you at once which pool has the problem. The default is `pool-1-thread-1`.
+
+```java
+static ThreadFactory named(String prefix) {
+    AtomicInteger n = new AtomicInteger();
+    return task -> {
+        Thread t = new Thread(task, prefix + "-" + n.incrementAndGet());
+        t.setDaemon(false);
+        return t;
+    };
+}
+
+ExecutorService pool = Executors.newFixedThreadPool(2, named("order"));
+System.out.println(pool.submit(() -> Thread.currentThread().getName()).get());   // order-1
+pool.shutdown();
+```
+
+> I always name the threads. The factory is also the place for the daemon flag and an uncaught exception handler. In Spring it is setThreadNamePrefix.
+
+? Scenario: You must process 10,000 records quickly. How do you split the work?
+Do not make 10,000 tiny tasks. Cut the list into chunks, give each chunk to a task, and combine the results.
+
+```java
+List<Integer> records = IntStream.rangeClosed(1, 10000).boxed().collect(Collectors.toList());
+int size = 1000;
+ExecutorService pool = Executors.newFixedThreadPool(4);
+
+List<Callable<Long>> tasks = new ArrayList<>();
+for (int i = 0; i < records.size(); i += size) {
+    List<Integer> chunk = records.subList(i, Math.min(i + size, records.size()));
+    tasks.add(() -> chunk.stream().mapToLong(Integer::longValue).sum());   // each task has its own total
+}
+
+long total = 0;
+for (Future<Long> f : pool.invokeAll(tasks)) total += f.get();
+
+System.out.println(tasks.size() + " tasks, total " + total);   // 10 tasks, total 50005000
+pool.shutdown();
+```
+
+- Chunks fit well with batch inserts: one transaction for each chunk.
+- When one chunk fails, only that chunk is repeated. So make the work safe to repeat.
+- Do not use more threads than the database pool has connections.
+
+> Chunks reduce the overhead, and each task returns its own result, so nothing is shared. For a large nightly job I would look at Spring Batch, which adds restart and skip.
+
+? How do you handle results in the order in which the tasks finish?
+Use a `CompletionService`. It puts each finished future into a queue, and `take()` gives you the next one.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(3);
+CompletionService<String> done = new ExecutorCompletionService<>(pool);
+
+done.submit(() -> { Thread.sleep(600); return "slow"; });
+done.submit(() -> { Thread.sleep(50);  return "fast"; });
+done.submit(() -> { Thread.sleep(300); return "medium"; });
+
+List<String> order = new ArrayList<>();
+for (int i = 0; i < 3; i++) order.add(done.take().get());
+System.out.println(order);   // [fast, medium, slow]
+pool.shutdown();
+```
+
+> With a list of futures I would wait for the first one even when the others are ready. ExecutorCompletionService lets me use each result as soon as it is there.
+
+? Scenario: Load a user, then their orders, and at the same time the offers. How do you combine the calls?
+Use `CompletableFuture`: `thenCompose` for a call that needs the last result, `thenCombine` for two independent calls.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(4);
+
+CompletableFuture<String> orders = CompletableFuture
+    .supplyAsync(() -> "Asha", pool)                                                  // the user
+    .thenCompose(user -> CompletableFuture.supplyAsync(() -> user + ": 3 orders", pool));   // needs the user
+
+CompletableFuture<String> offers = CompletableFuture
+    .supplyAsync(() -> { if (true) throw new IllegalStateException("offers are down"); return "2 offers"; }, pool)
+    .exceptionally(e -> "no offers");                                                 // a fallback
+
+System.out.println(orders.thenCombine(offers, (a, b) -> a + ", " + b).join());   // Asha: 3 orders, no offers
+pool.shutdown();
+```
+
+> thenCompose is for dependent calls and thenCombine for independent ones. I pass my own executor, and give the less important call a fallback, so it cannot break the page.
+
+? Scenario: A partner allows only 3 calls at the same time, but your pool has 20 threads. What do you do?
+Put a `Semaphore` around the call. Only that call is limited, and the rest of the pool stays free for other work.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(20);
+Semaphore permits = new Semaphore(3);
+AtomicInteger now = new AtomicInteger(), most = new AtomicInteger();
+
+for (int i = 0; i < 30; i++) {
+    pool.submit(() -> {
+        permits.acquire();
+        try {
+            most.accumulateAndGet(now.incrementAndGet(), Math::max);
+            Thread.sleep(10);                 // the call to the partner
+            now.decrementAndGet();
+        } finally { permits.release(); }
+        return null;
+    });
+}
+pool.shutdown();
+pool.awaitTermination(10, TimeUnit.SECONDS);
+System.out.println("Never more than 3: " + (most.get() <= 3));   // Never more than 3: true
+```
+
+- A separate pool with 3 threads does the same, and waiting tasks then do not hold a thread.
+- With several servers, each one has its own semaphore. A shared limit needs Redis, for example.
+- "3 at the same time" is not "3 for each second". The second one needs a rate limiter.
+
+> A Semaphore limits concurrency, a RateLimiter limits calls over time. I release in finally, or a permit is lost for ever.
+
+? How do you give a group of tasks one common deadline?
+Use `invokeAll` with a time limit. Tasks that are not ready in time are cancelled.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(2);
+
+List<Callable<String>> tasks = Arrays.asList(
+    () -> "quick",
+    () -> { Thread.sleep(10000); return "slow"; });
+
+List<String> results = new ArrayList<>();
+for (Future<String> f : pool.invokeAll(tasks, 500, TimeUnit.MILLISECONDS)) {
+    results.add(f.isCancelled() ? "timeout" : f.get());
+}
+System.out.println(results);   // [quick, timeout]
+pool.shutdown();
+```
+
+Calling `get(500 ms)` on each of 10 futures could wait up to 5 seconds in total. Here 500 ms is the limit for the whole group.
+
+> invokeAll with a timeout gives one deadline for all. I check isCancelled() first, because get() on a cancelled future throws CancellationException.
+
+? How do you shut down a pool in a clean way?
+Stop new tasks, give the running ones some time, then interrupt what is left.
+
+```java
+static boolean close(ExecutorService pool, long seconds) {
+    pool.shutdown();
+    try {
+        if (pool.awaitTermination(seconds, TimeUnit.SECONDS)) return true;
+        pool.shutdownNow();
+        return pool.awaitTermination(seconds, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+        pool.shutdownNow();
+        Thread.currentThread().interrupt();
+        return false;
+    }
+}
+
+ExecutorService pool = Executors.newFixedThreadPool(2);
+pool.submit(() -> { Thread.sleep(100); return null; });
+System.out.println("Clean: " + close(pool, 5));   // Clean: true
+```
+
+> shutdown, awaitTermination, shutdownNow, awaitTermination again. From Java 19, close() does shutdown and waits, but without a time limit.
+
+? Scenario: A user sees the data of another user after you moved work to a thread pool. Why?
+A `ThreadLocal` was not cleared. Pool threads are reused, so the next task on that thread finds the old value.
+
+```java
+ThreadLocal<String> user = new ThreadLocal<>();
+ExecutorService pool = Executors.newSingleThreadExecutor();
+
+pool.submit(() -> user.set("Asha")).get();                        // forgets to clear it
+System.out.println("Next task sees: " + pool.submit(() -> user.get()).get());   // Next task sees: Asha
+
+pool.submit(() -> {
+    user.set("Ravi");
+    try { /* work */ } finally { user.remove(); }                 // the fix
+}).get();
+System.out.println("After remove(): " + pool.submit(() -> user.get()).get());   // After remove(): null
+pool.shutdown();
+```
+
+> Always call remove() in finally. Besides showing wrong data, it can leak memory, because a pool thread lives as long as the application.
+
+? Scenario: Urgent orders must be processed before normal ones. How?
+Give the pool a `PriorityBlockingQueue`, and use `execute()` with tasks that can be compared.
+
+```java
+class Job implements Runnable, Comparable<Job> {
+    final int priority; final List<Integer> log;
+    Job(int priority, List<Integer> log) { this.priority = priority; this.log = log; }
+    public void run() { log.add(priority); }
+    public int compareTo(Job other) { return Integer.compare(priority, other.priority); }   // 1 is the most urgent
+}
+
+ThreadPoolExecutor pool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new PriorityBlockingQueue<>());
+CountDownLatch hold = new CountDownLatch(1);
+pool.execute(() -> { try { hold.await(); } catch (InterruptedException e) { } });   // keeps the only thread busy
+
+List<Integer> log = new ArrayList<>();
+for (int p : new int[]{3, 1, 2}) pool.execute(new Job(p, log));
+hold.countDown();
+pool.shutdown();
+pool.awaitTermination(5, TimeUnit.SECONDS);
+System.out.println(log);   // [1, 2, 3]
+```
+
+- `submit()` wraps the task in a `FutureTask`, which is not `Comparable`, so it fails with `ClassCastException`.
+- Normal orders can wait for ever when urgent ones keep coming. This is called starvation.
+- The queue is unbounded.
+
+> A priority queue works, but starvation is the risk. Two separate pools, one for urgent orders, are often simpler and safer.
+
+? Which numbers do you watch on a thread pool?
+| Number | Method | A warning sign |
+| Active threads | getActiveCount() | Always equal to the maximum |
+| Waiting tasks | getQueue().size() | It keeps growing |
+| Finished tasks | getCompletedTaskCount() | It stops growing |
+| Pool size | getPoolSize() | Never above core |
+| Largest size so far | getLargestPoolSize() | It has reached the maximum |
+
+```java
+ThreadPoolExecutor pool = (ThreadPoolExecutor) Executors.newFixedThreadPool(2);
+CountDownLatch started = new CountDownLatch(2), hold = new CountDownLatch(1);
+for (int i = 0; i < 5; i++) pool.submit(() -> { started.countDown(); hold.await(); return null; });
+started.await();
+
+System.out.println("active=" + pool.getActiveCount() + " waiting=" + pool.getQueue().size());   // active=2 waiting=3
+hold.countDown();
+pool.shutdown();
+pool.awaitTermination(5, TimeUnit.SECONDS);
+System.out.println("finished=" + pool.getCompletedTaskCount());   // finished=5
+```
+
+> Queue size and rejected tasks are the two I put alerts on. With Micrometer, ExecutorServiceMetrics sends all of them to Prometheus.
+
+@3
+? Scenario: The service dies with `OutOfMemoryError` under load, and the heap dump is full of `Runnable` objects. What is wrong?
+The pool comes from `Executors.newFixedThreadPool`, whose queue has no limit. Tasks arrive faster than they finish, so the queue grows until the memory is full.
+
+**Fix:** a bounded queue and a clear rule for the moment it is full.
+
+```java
+ThreadPoolExecutor pool = new ThreadPoolExecutor(2, 4, 60, TimeUnit.SECONDS,
+    new ArrayBlockingQueue<>(10), new ThreadPoolExecutor.AbortPolicy());
+CountDownLatch hold = new CountDownLatch(1);
+int accepted = 0, rejected = 0;
+
+for (int i = 0; i < 100; i++) {
+    try { pool.submit(() -> { hold.await(); return null; }); accepted++; }
+    catch (RejectedExecutionException e) { rejected++; }     // answer 503, or try again later
+}
+System.out.println("accepted=" + accepted + " rejected=" + rejected);   // accepted=14 rejected=86
+hold.countDown();
+pool.shutdown();
+```
+
+14 is 4 threads plus 10 places in the queue.
+
+- A longer queue only hides the problem: the user has often given up before the task starts.
+- Then look for the cause: a slow query, a missing timeout, or simply too few servers.
+
+> An unbounded queue turns overload into a crash. A bounded queue turns it into a clear error for a few requests, while the rest of the service stays healthy.
+
+? Scenario: The pool hangs. All threads are WAITING, CPU is 0%, and a thread dump shows no deadlock. What is it?
+Tasks wait for other tasks in the same pool. All threads hold a parent task that waits in `get()`, and the child tasks sit in the queue with no thread left to run them. This is thread starvation deadlock. The JVM does not report it, because no lock is involved.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(1);
+
+Future<String> parent = pool.submit(() -> {
+    Future<String> child = pool.submit(() -> "child result");   // the same pool
+    return child.get();                                         // waits for ever
+});
+String state;
+try {
+    state = parent.get(300, TimeUnit.MILLISECONDS);
+} catch (TimeoutException e) {
+    state = "stuck, tasks left in the queue: " + pool.shutdownNow().size();
+}
+System.out.println(state);   // stuck, tasks left in the queue: 1
+pool.shutdownNow();
+```
+
+**Ways to fix it**
+
+- Do not block inside a task. Chain the steps with `thenCompose`.
+- Use a separate pool for the child tasks.
+- For work that splits itself, use `ForkJoinPool`: `join()` runs other tasks while it waits.
+
+> Never wait for a task of the same bounded pool. It may work in tests and hang under load, because it needs all threads to hold a parent at the same moment.
+
+? Scenario: How many threads would you give to a CPU-heavy job, and how many to a service that calls a database?
+Start with a formula, then measure.
+
+| Work | Start with | Why |
+| CPU only | Number of cores, or one more | More threads only add switching |
+| Mostly waiting | cores × (1 + wait time ÷ CPU time) | A waiting thread uses no CPU |
+| A known load | requests per second × seconds per request | Little's law: the number at work at once |
+
+```java
+static int size(int cores, double waitMs, double cpuMs) { return (int) (cores * (1 + waitMs / cpuMs)); }
+
+System.out.println("CPU work: " + size(8, 0, 10));       // CPU work: 8
+System.out.println("Database calls: " + size(8, 90, 10)); // Database calls: 80
+System.out.println("200 per second, 0.25 s each: " + (int) (200 * 0.25));   // 200 per second, 0.25 s each: 50
+```
+
+- The next system sets the real limit. 80 threads do not help with 20 database connections: 60 of them only wait.
+- In a container, `Runtime.getRuntime().availableProcessors()` follows the CPU limit of the container.
+- Test with real load, and watch latency, CPU and the queue.
+
+> I calculate a first number, compare it with the connection pool, and confirm it with a load test. With virtual threads, waiting no longer needs a pool, but the database limit stays.
+
+? Scenario: The report service becomes slow, and then payments fail too. How do you stop one problem from spreading?
+Both use the same pool. The slow report calls take all its threads, and payments find none. Give each dependency its own small pool. This is the bulkhead pattern.
+
+```java
+ExecutorService reports = Executors.newFixedThreadPool(2), payments = Executors.newFixedThreadPool(2);
+CountDownLatch slow = new CountDownLatch(1);
+
+for (int i = 0; i < 20; i++) reports.submit(() -> { slow.await(); return null; });   // reports hang
+
+Future<String> payment = payments.submit(() -> "paid");
+System.out.println(payment.get(1, TimeUnit.SECONDS));   // paid
+
+slow.countDown();
+reports.shutdown();
+payments.shutdown();
+```
+
+- Add a timeout and a circuit breaker, so the report calls end quickly.
+- Limit the report queue, too.
+- Resilience4j has both kinds: a semaphore bulkhead and a thread pool bulkhead.
+
+> Separate pools keep a failure in one place. The price is more threads and more settings, so I do it for the important or risky dependencies only.
+
+? Scenario: `maximumPoolSize` is 50, but the pool never has more than 5 threads, although tasks are waiting. Why?
+Extra threads are created only when the queue is full. The queue is an unbounded `LinkedBlockingQueue`, so it is never full.
+
+```java
+static int threadsFor(BlockingQueue<Runnable> queue) {
+    ThreadPoolExecutor pool = new ThreadPoolExecutor(2, 10, 60, TimeUnit.SECONDS, queue);
+    CountDownLatch hold = new CountDownLatch(1);
+    for (int i = 0; i < 10; i++) pool.submit(() -> { hold.await(); return null; });
+    int threads = pool.getPoolSize();
+    hold.countDown();
+    pool.shutdown();
+    return threads;
+}
+
+System.out.println("Unbounded queue: " + threadsFor(new LinkedBlockingQueue<>()));      // Unbounded queue: 2
+System.out.println("Queue of 3: " + threadsFor(new ArrayBlockingQueue<>(3)));           // Queue of 3: 7
+System.out.println("No queue: " + threadsFor(new SynchronousQueue<>()));                // No queue: 10
+```
+
+**Ways to fix it**
+
+- Use a small bounded queue.
+- Set core and maximum to the same number, and call `allowCoreThreadTimeOut(true)`, so idle threads still end.
+
+> The order is core, queue, maximum. Spring's ThreadPoolTaskExecutor has the same trap, because its default queue capacity is Integer.MAX_VALUE.
+
+? Scenario: Retry a failed call with a growing delay, without blocking a thread while you wait. How?
+Do not call `Thread.sleep` in the pool. Let a `ScheduledExecutorService` start the next try later. No thread is used during the wait.
+
+```java
+static <T> void attempt(Supplier<T> call, int left, long delayMs, ScheduledExecutorService timer, CompletableFuture<T> result) {
+    timer.schedule(() -> {
+        try { result.complete(call.get()); }
+        catch (RuntimeException e) {
+            if (left <= 1) result.completeExceptionally(e);
+            else attempt(call, left - 1, Math.max(20, delayMs * 2), timer, result);
+        }
+    }, delayMs, TimeUnit.MILLISECONDS);
+}
+
+ScheduledExecutorService timer = Executors.newScheduledThreadPool(1);
+AtomicInteger tries = new AtomicInteger();
+CompletableFuture<String> result = new CompletableFuture<>();
+
+attempt(() -> {
+    if (tries.incrementAndGet() < 3) throw new IllegalStateException("503");
+    return "OK";
+}, 5, 0, timer, result);
+
+System.out.println(result.get(5, TimeUnit.SECONDS) + " after " + tries.get() + " tries");   // OK after 3 tries
+timer.shutdown();
+```
+
+- Add a random part (jitter) to the delay, or all clients come back at the same moment.
+- Repeat only errors that can go away, such as a timeout or 503, and never 400.
+- A payment needs an idempotency key before you repeat it.
+
+> The timer waits, not a thread. In a real project I would use Resilience4j Retry, with exponential backoff, jitter and a maximum number of tries.
+
+? Scenario: Tasks are lost at every deployment. How do you stop the service without losing work?
+Kubernetes sends SIGTERM, waits 30 seconds by default, and then kills the process. The pool must finish within that time.
+
+1. Stop taking new work: fail the readiness check, and stop the message consumers.
+2. Call `shutdown()` and wait for less than the grace period.
+3. Call `shutdownNow()`, and save the tasks that it returns.
+4. Keep the grace period longer than your own wait.
+
+```java
+ThreadPoolExecutor pool = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new LinkedBlockingQueue<>());
+CountDownLatch started = new CountDownLatch(1);
+pool.execute(() -> { started.countDown(); try { Thread.sleep(60000); } catch (InterruptedException e) { } });
+for (int i = 1; i <= 3; i++) pool.execute(() -> { });
+started.await();
+
+pool.shutdown();
+if (!pool.awaitTermination(100, TimeUnit.MILLISECONDS)) {
+    List<Runnable> left = pool.shutdownNow();
+    System.out.println("Save for later: " + left.size());   // Save for later: 3
+}
+```
+
+In Spring:
+
+```java
+@Bean
+public ThreadPoolTaskExecutor orderExecutor() {
+    ThreadPoolTaskExecutor ex = new ThreadPoolTaskExecutor();
+    ex.setCorePoolSize(10);
+    ex.setMaxPoolSize(20);
+    ex.setQueueCapacity(100);
+    ex.setThreadNamePrefix("order-");
+    ex.setWaitForTasksToCompleteOnShutdown(true);
+    ex.setAwaitTerminationSeconds(25);
+    return ex;
+}
+```
+
+> A queue in memory is lost when the process is killed, whatever I do. So work that must not be lost goes to a database table or Kafka first, and the task marks it done at the end.
+
+? Scenario: Events of one account must stay in order, but different accounts should run in parallel. How?
+Use several single-thread executors, and choose one by the key. The same key always goes to the same thread. Kafka partitions work in the same way.
+
+```java
+ExecutorService[] lanes = new ExecutorService[4];
+for (int i = 0; i < lanes.length; i++) lanes[i] = Executors.newSingleThreadExecutor();
+Map<String, List<Integer>> seen = new ConcurrentHashMap<>();
+
+for (int n = 1; n <= 5; n++) {
+    for (String account : Arrays.asList("A", "B", "C")) {
+        int event = n;
+        lanes[Math.floorMod(account.hashCode(), lanes.length)]
+            .execute(() -> seen.computeIfAbsent(account, k -> Collections.synchronizedList(new ArrayList<>())).add(event));
+    }
+}
+for (ExecutorService lane : lanes) { lane.shutdown(); lane.awaitTermination(5, TimeUnit.SECONDS); }
+
+System.out.println(new TreeMap<>(seen));   // {A=[1, 2, 3, 4, 5], B=[1, 2, 3, 4, 5], C=[1, 2, 3, 4, 5]}
+```
+
+- `Math.floorMod` matters, because `hashCode()` can be negative.
+- One very busy account can block the others in its lane.
+- This gives order inside one server. For several servers, use Kafka with the account as the key.
+
+> Same key, same thread. I get order for each key without locks, and parallel work between keys.
+
+? Scenario: The trace id disappears from the logs as soon as work goes to a pool. How do you keep it?
+The trace id is in a `ThreadLocal` (the MDC of the logger), and a pool thread has its own. Copy the value when the task is submitted, set it in the pool thread, and clear it at the end.
+
+```java
+class Trace {
+    static final ThreadLocal<String> ID = new ThreadLocal<>();
+}
+
+static <T> Callable<T> withTrace(Callable<T> task) {
+    String id = Trace.ID.get();                 // read in the thread that submits
+    return () -> {
+        Trace.ID.set(id);                       // set in the pool thread
+        try { return task.call(); } finally { Trace.ID.remove(); }
+    };
+}
+
+Trace.ID.set("req-42");
+ExecutorService pool = Executors.newFixedThreadPool(1);
+System.out.println(pool.submit(() -> Trace.ID.get()).get());               // null
+System.out.println(pool.submit(withTrace(() -> Trace.ID.get())).get());    // req-42
+pool.shutdown();
+```
+
+- With SLF4J, use `MDC.getCopyOfContextMap()` and `MDC.setContextMap()`.
+- In Spring, set a `TaskDecorator` on the `ThreadPoolTaskExecutor`.
+- `InheritableThreadLocal` does not help, because it copies only when a thread is created, and pool threads are reused.
+
+> The context belongs to the thread, so I carry it over by wrapping the task. The security context has the same problem, and Spring Security has DelegatingSecurityContextExecutor for it.
+
+? Scenario: `@Async` methods work in tests, but in production they are slow or use too many threads. What do you check?
+1. **Which executor runs them?** Spring Boot creates a pool with 8 core threads and an unbounded queue, so tasks wait and the pool does not grow. Plain Spring without an executor bean uses `SimpleAsyncTaskExecutor`, which makes a new thread for each task.
+2. **Is it really asynchronous?** A call inside the same class (`this.send()`) does not go through the proxy, so it runs in the caller's thread.
+3. **Where do exceptions go?** For a `void` method they only reach the `AsyncUncaughtExceptionHandler`.
+
+```java
+@Configuration
+@EnableAsync
+public class AsyncConfig {
+    @Bean("mailExecutor")
+    public ThreadPoolTaskExecutor mailExecutor() {
+        ThreadPoolTaskExecutor ex = new ThreadPoolTaskExecutor();
+        ex.setCorePoolSize(10);
+        ex.setMaxPoolSize(20);
+        ex.setQueueCapacity(200);
+        ex.setThreadNamePrefix("mail-");
+        ex.setRejectedExecutionHandler(new ThreadPoolExecutor.CallerRunsPolicy());
+        return ex;
+    }
+}
+
+@Service
+public class MailService {
+    @Async("mailExecutor")
+    public CompletableFuture<Void> send(String to) {
+        return CompletableFuture.completedFuture(null);
+    }
+}
+```
+
+> I define a named, bounded executor for each kind of work and name it in @Async. I return a CompletableFuture instead of void, so the caller can see a failure.
+
+? Scenario: `CompletableFuture` calls get slow when another part of the application is busy. Why?
+Without an executor, `supplyAsync` uses the common `ForkJoinPool`. The whole JVM shares it, parallel streams too, and it has only about as many threads as CPU cores. A few blocking calls use it up.
+
+```java
+AtomicInteger n = new AtomicInteger();
+ExecutorService io = Executors.newFixedThreadPool(20, r -> new Thread(r, "io-" + n.incrementAndGet()));
+
+String mine = CompletableFuture.supplyAsync(() -> Thread.currentThread().getName(), io).join();
+System.out.println(mine);   // io-1
+
+boolean shared = ForkJoinPool.commonPool().getParallelism() <= Runtime.getRuntime().availableProcessors();
+System.out.println("Common pool is small: " + shared);   // Common pool is small: true
+io.shutdown();
+```
+
+- Pass your own pool to every `…Async` method. Without one, `thenApplyAsync(f)` goes back to the common pool.
+- With one or two CPUs it can be worse: up to Java 24, `CompletableFuture` then starts a new thread for each task.
+
+> The common pool is for short CPU work. For anything that waits, I pass my own executor, with a name and a limit.
+
+? Scenario: A producer reads a huge file faster than the pool can process it. How do you slow it down?
+This is backpressure. Let `submit` wait when too many tasks are open. A `Semaphore` does it for any executor.
+
+```java
+class BoundedExecutor {
+    private final ExecutorService pool;
+    private final Semaphore open;
+    BoundedExecutor(ExecutorService pool, int limit) { this.pool = pool; this.open = new Semaphore(limit); }
+
+    void submit(Runnable task) throws InterruptedException {
+        open.acquire();                                       // the producer waits here
+        try {
+            pool.execute(() -> { try { task.run(); } finally { open.release(); } });
+        } catch (RejectedExecutionException e) { open.release(); throw e; }
+    }
+    int openTasks(int limit) { return limit - open.availablePermits(); }
+}
+
+ExecutorService pool = Executors.newFixedThreadPool(4);
+BoundedExecutor bounded = new BoundedExecutor(pool, 10);
+AtomicInteger done = new AtomicInteger();
+int most = 0;
+
+for (int line = 0; line < 1000; line++) {
+    bounded.submit(done::incrementAndGet);
+    most = Math.max(most, bounded.openTasks(10));
+}
+pool.shutdown();
+pool.awaitTermination(10, TimeUnit.SECONDS);
+System.out.println(done.get() + " lines, never more than 10 open: " + (most <= 10));   // 1000 lines, never more than 10 open: true
+```
+
+`CallerRunsPolicy` is the simple version: the reader processes a line itself when the queue is full, so it stops reading for a moment.
+
+> Either the producer waits, or data is dropped, or memory grows. I choose waiting for a file, and dropping or an error for live traffic.
+
+? When is `ForkJoinPool` better than `ThreadPoolExecutor`?
+| Point | ThreadPoolExecutor | ForkJoinPool |
+| Queue | One shared queue | One double-ended queue for each thread |
+| A free thread | Waits for the shared queue | Steals work from another thread |
+| Best for | Independent tasks, waiting for I/O | Work that splits itself again and again |
+| Waiting for a subtask | Blocks the thread | join() runs other tasks meanwhile |
+| Used by | Web servers, Spring | Parallel streams, CompletableFuture |
+
+```java
+class Sum extends RecursiveTask<Long> {
+    final int from, to;
+    Sum(int from, int to) { this.from = from; this.to = to; }
+    protected Long compute() {
+        if (to - from <= 100) { long s = 0; for (int i = from; i <= to; i++) s += i; return s; }
+        int mid = (from + to) / 2;
+        Sum left = new Sum(from, mid), right = new Sum(mid + 1, to);
+        left.fork();                              // another thread may take it
+        return right.compute() + left.join();     // this thread does the other half
+    }
+}
+
+System.out.println(ForkJoinPool.commonPool().invoke(new Sum(1, 100000)));   // 5000050000
+```
+
+> ForkJoinPool is for divide and conquer on the CPU. I fork one half and compute the other half myself, and stop splitting at a sensible size. Blocking I/O does not belong there.
+
+? Scenario: The team wants to replace all thread pools with Java 21 virtual threads. What do you say?
+Good for tasks that wait, useless for tasks that compute. And the pool was often a hidden limit that you must now set yourself.
+
+```java
+Semaphore database = new Semaphore(20);          // the limit that the pool used to give
+AtomicInteger done = new AtomicInteger();
+
+try (ExecutorService tasks = Executors.newVirtualThreadPerTaskExecutor()) {
+    for (int i = 0; i < 1000; i++) {
+        tasks.submit(() -> {
+            database.acquire();
+            try { Thread.sleep(1); done.incrementAndGet(); } finally { database.release(); }
+            return null;
+        });
+    }
+}                                                // close() waits for all tasks
+System.out.println("Done: " + done.get());   // Done: 1000
+```
+
+| Question | Answer |
+| Pool virtual threads? | No, they are cheap: one new thread for each task |
+| CPU-heavy work? | Keep a fixed pool with about as many threads as cores |
+| Limit calls to a database or partner? | A Semaphore or the connection pool |
+| synchronized around slow I/O? | Pins the carrier thread on Java 21 to 23. Java 24 removed that limit |
+| Large ThreadLocal caches? | Avoid them, because there can be a million threads |
+
+> I move the waiting work first and keep pools for CPU work. Then I look for the places where the old pool size protected another system, and put a Semaphore there. In Spring Boot 3.2 and later it is spring.threads.virtual.enabled=true.
+
+? How do you log every failed task and its running time in one place?
+Extend `ThreadPoolExecutor` and override its hooks. With `submit()`, the `Throwable` in `afterExecute` is null, because the exception is inside the future.
+
+```java
+class WatchedPool extends ThreadPoolExecutor {
+    final List<String> failures = Collections.synchronizedList(new ArrayList<>());
+    WatchedPool(int n) { super(n, n, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(100)); }
+
+    @Override protected void afterExecute(Runnable task, Throwable error) {
+        super.afterExecute(task, error);
+        if (error == null && task instanceof Future<?> && ((Future<?>) task).isDone()) {
+            try { ((Future<?>) task).get(); }
+            catch (ExecutionException e) { error = e.getCause(); }
+            catch (CancellationException e) { error = e; }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
+        if (error != null) failures.add(error.getMessage());      // log.error(...) in real code
+    }
+}
+
+WatchedPool pool = new WatchedPool(1);
+pool.submit(() -> "fine");
+pool.submit(() -> { throw new IllegalStateException("order 7 failed"); });
+pool.shutdown();
+pool.awaitTermination(5, TimeUnit.SECONDS);
+System.out.println(pool.failures);   // [order 7 failed]
+```
+
+For the running time, save `System.nanoTime()` in a `ThreadLocal` in `beforeExecute`, and read it in `afterExecute`.
+
+> beforeExecute, afterExecute and terminated are the hooks. The trap is submit(): I must take the exception out of the Future myself.
+
+? Scenario: Checkout calls stock, price and fraud check in parallel. If one fails, the others are useless. How do you stop early?
+Take the results as they finish. At the first failure, cancel everything that is still running.
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(3);
+CompletionService<String> done = new ExecutorCompletionService<>(pool);
+List<Future<String>> all = new ArrayList<>();
+
+all.add(done.submit(() -> { Thread.sleep(5000); return "price ok"; }));
+all.add(done.submit(() -> { Thread.sleep(5000); return "fraud ok"; }));
+all.add(done.submit(() -> { throw new IllegalStateException("out of stock"); }));
+
+String answer = "order placed";
+try {
+    for (int i = 0; i < all.size(); i++) done.take().get();
+} catch (ExecutionException e) {
+    all.forEach(f -> f.cancel(true));          // the two slow calls end now
+    answer = "stopped: " + e.getCause().getMessage();
+}
+System.out.println(answer);   // stopped: out of stock
+pool.shutdown();
+```
+
+- `CompletableFuture.allOf` does not do this: it waits until all of them are finished, also after a failure. And `cancel(true)` on a `CompletableFuture` does not interrupt the work.
+- Structured concurrency (`StructuredTaskScope`) does exactly this in a few lines, but it is still a preview feature in Java 25.
+
+> A CompletionService plus cancel in the catch block gives me fail fast. invokeAll would wait the full 5 seconds before I see the error.
+
+? Scenario: Response times are high, but the CPU is almost idle. How do you find the cause in a thread pool?
+Threads are waiting for something. Go step by step.
+
+1. **Look at the pool:** active threads at the maximum and a growing queue mean that tasks wait for a thread.
+2. **Take three thread dumps, some seconds apart:** `jcmd <pid> Thread.print`. Look at what the named pool threads do.
+3. **Read the stack:** in `SocketInputStream.read` they wait for another service, in `HikariPool.getConnection` for a database connection, in `LinkedBlockingQueue.take` they are idle.
+4. **Fix that cause:** a timeout, an index, or a larger connection pool. More threads come last.
+
+Measure the waiting time and the working time separately:
+
+```java
+ExecutorService pool = Executors.newFixedThreadPool(1);
+pool.submit(() -> { Thread.sleep(200); return null; });       // keeps the only thread busy
+
+long submitted = System.nanoTime();
+Future<Long> waited = pool.submit(() -> (System.nanoTime() - submitted) / 1000000);
+
+System.out.println("Waited in the queue: " + (waited.get() >= 100));   // Waited in the queue: true
+pool.shutdown();
+```
+
+> Low CPU and high latency means waiting. I first ask if the time is spent in the queue or in the task, because the two need different fixes.
+
+? Scenario: 500 users ask for the same expensive report at the same moment. How do you compute it only once?
+Keep the running computation in a map, not only the finished result. The first request starts it, and all others wait for the same future.
+
+```java
+ExecutorService users = Executors.newFixedThreadPool(50), work = Executors.newFixedThreadPool(2);
+ConcurrentMap<String, CompletableFuture<String>> running = new ConcurrentHashMap<>();
+AtomicInteger computed = new AtomicInteger();
+
+Function<String, CompletableFuture<String>> report = key -> running.computeIfAbsent(key, k ->
+    CompletableFuture.supplyAsync(() -> { computed.incrementAndGet(); return "report " + k; }, work));
+
+List<Callable<String>> requests = Collections.nCopies(500, () -> report.apply("2026-12").join());
+Set<String> answers = new HashSet<>();
+for (Future<String> f : users.invokeAll(requests)) answers.add(f.get());
+
+System.out.println(answers + ", computed " + computed.get() + " time");   // [report 2026-12], computed 1 time
+users.shutdown();
+work.shutdown();
+```
+
+- Remove a failed future from the map, or everybody gets the old error again and again.
+- Remove finished ones after some time, or the map grows for ever. Caffeine's `AsyncCache` does both.
+- With several servers, each one computes once. If that is still too much, use a lock in Redis.
+
+> This is called single flight, or protection against a cache stampede. The trick is to cache the Future, because a plain cache is still empty while the first request is computing.

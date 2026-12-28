@@ -139,9 +139,12 @@
     };
     return '<div class="toolbar levels" role="group" aria-label="Java version">' + chip(0, 'All versions') + chip(11, 'Java 11') + chip(17, 'Java 17') + chip(21, 'Java 21') + '</div>';
   }
-  // Programming Practice: the five groups of the question bank
-  var GROUPS = ['', 'Strings and characters', 'Numbers', 'Collections and maps', 'Senior-level coding', 'Stream concepts'];
-  function groupHTML(list) {
+  // the pages made from a question bank, with their groups or levels
+  var BANKS = {
+    programming: ['', 'Strings and characters', 'Numbers', 'Collections and maps', 'Senior-level coding', 'Stream concepts'],
+    executors: ['', 'Easy', 'Medium', 'Senior level']
+  };
+  function groupHTML(list, GROUPS) {
     return '<div class="toolbar levels swipe" role="group" aria-label="Group">' + GROUPS.map(function (name, g) {
       var on = state.group === g;
       return '<button class="chip' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-group="' + g + '">' + (name || 'All questions') + ' <i>' + list.filter(function (q) { return !g || q.g === g; }).length + '</i></button>';
@@ -179,7 +182,7 @@
     var html = (opts.levels ? levelHTML(list) : '') + toolbarHTML(shown.length, list.length);
     if (!shown.length) return html + '<div class="empty">No questions match this filter.</div>';
     html += '<div class="qlist">' + shown.slice(0, LIST_LIMIT).map(function (q, i) {
-      var head = opts.groups && (!i || shown[i - 1].g !== q.g) ? '<h2 class="q-group">' + GROUPS[q.g] + '</h2>' : '';
+      var head = opts.groups && (!i || shown[i - 1].g !== q.g) ? '<h2 class="q-group">' + opts.groups[q.g] + '</h2>' : '';
       return head + cardHTML(q, opts.groups ? q.no : i + 1, opts);
     }).join('') + '</div>';
     if (shown.length > LIST_LIMIT) html += '<p class="result-note">Showing the first ' + LIST_LIMIT + '. Narrow your search to see more.</p>';
@@ -192,16 +195,17 @@
     var list = byTopic[slug] || [];
     var done = list.filter(function (q) { return revised[q.id]; }).length;
     var vis = IDX.visuals.filter(function (v) { return v.t === slug; });
-    var practice = slug === 'programming', show = list;
+    var bank = BANKS[slug], show = list;
+    if (state.bank !== slug) { state.bank = slug; state.group = 0; }
     if (slug === 'modern-java' && state.version) show = list.filter(function (q) { return hasVersion(q, state.version); });
-    if (practice && state.group) show = list.filter(function (q) { return q.g === state.group; });
+    if (bank && state.group) show = list.filter(function (q) { return q.g === state.group; });
     main.innerHTML =
       '<div class="crumbs"><a href="#/overview">Overview</a> / Topic</div>' +
       '<div class="page-head"><div class="page-ico">' + t.icon + '</div><div><h1>' + esc(t.name) + '</h1><p>' + esc(t.desc) +
       '</p><p class="result-note">' + list.length + ' questions · ' + done + ' revised</p></div></div>' +
       (vis.length ? '<div class="topic-visuals"><div class="gallery">' + vis.map(visualFig).join('') + '</div></div>' : '') +
-      topicVideos(slug) + (slug === 'modern-java' ? versionHTML(list) : '') + (practice ? groupHTML(list) : '') +
-      renderList(show, { levels: slug === 'dsa', groups: practice });
+      topicVideos(slug) + (slug === 'modern-java' ? versionHTML(list) : '') + (bank ? groupHTML(list, bank) : '') +
+      renderList(show, { levels: slug === 'dsa', groups: bank });
     loadTopic(slug, function () {});
   }
 
@@ -217,7 +221,7 @@
 
   function viewScenarios() {
     var list = Q.filter(function (q) { return q.sc; });
-    main.innerHTML = '<div class="page-head"><div class="page-ico">🧭</div><div><h1>Scenario questions</h1><p>Real-world "what would you do" questions on Kafka, payments, system design, circuit breakers / Resilience4j and design patterns, each with a worked answer and code.</p></div></div>' +
+    main.innerHTML = '<div class="page-head"><div class="page-ico">🧭</div><div><h1>Scenario questions</h1><p>Real-world "what would you do" questions on Kafka, payments, system design, thread pools, circuit breakers / Resilience4j and design patterns, each with a worked answer and code.</p></div></div>' +
       renderList(list, { showTopic: true });
   }
 
