@@ -886,7 +886,7 @@ def add_practice(questions, answers, pack, prefix, topic, src):
         q['no'], q['g'] = n, int(e['group'])
         if e['q'].startswith('Scenario:'):
             q['sc'] = 1
-        if topic == 'executors':
+        if topic != 'programming':
             assert e['q'] not in taken, 'already in the notes: ' + e['q']
         answers[topic][q['id']] = render_blocks(blocks + (md_to_blocks(EMPLOYEES) if 'employees.stream' in code else []))
         new.append(q)
@@ -957,6 +957,8 @@ def main():
     if os.path.isdir(DATA):
         shutil.rmtree(DATA)
     os.makedirs(IMG)
+    for f in os.listdir(os.path.join(ROOT, 'build', 'pictures')):     # pictures named in the question packs
+        shutil.copy(os.path.join(ROOT, 'build', 'pictures', f), IMG)
     os.makedirs(DATA)
 
     all_entries = []
@@ -1057,6 +1059,7 @@ def main():
     questions = add_differences(questions, answers)
     questions = add_practice(questions, answers, 'programming_practice.txt', 'pp', 'programming', 'Java 8 Stream API question bank')
     questions = add_practice(questions, answers, 'executor_framework.txt', 'xf', 'executors', 'Executor framework question bank')
+    questions = add_practice(questions, answers, 'advanced_questions.txt', 'av', 'advanced', 'Advanced question bank')
     add_animations(questions, answers)
 
     import more_notes

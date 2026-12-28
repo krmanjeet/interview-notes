@@ -142,7 +142,8 @@
   // the pages made from a question bank, with their groups or levels
   var BANKS = {
     programming: ['', 'Strings and characters', 'Numbers', 'Collections and maps', 'Senior-level coding', 'Stream concepts'],
-    executors: ['', 'Easy', 'Medium', 'Senior level']
+    executors: ['', 'Easy', 'Medium', 'Senior level'],
+    advanced: ['', 'Kafka', 'Microservices', 'Payments', 'Concurrency', 'Concurrent collections']
   };
   function groupHTML(list, GROUPS) {
     return '<div class="toolbar levels swipe" role="group" aria-label="Group">' + GROUPS.map(function (name, g) {

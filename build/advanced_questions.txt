@@ -1,0 +1,1341 @@
+# Advanced Questions: '@1' Kafka, '@2' microservices, '@3' payments, '@4' concurrency, '@5' concurrent collections.
+# Only questions that the other topics do not answer yet.  build/check_practice.js runs the Java and compares the output.
+
+@1
+? How do Kafka transactions work internally?
+A transaction makes writes to several partitions, together with the consumer offsets, visible all at once or not at all.
+
+1. `initTransactions()`: the producer sends its `transactional.id` to the **transaction coordinator**, a broker. It gets a producer id and an epoch.
+2. `beginTransaction()` and `send()`: the coordinator writes the partitions that take part into the internal topic `__transaction_state`. The records go to the normal partitions at once.
+3. `sendOffsetsToTransaction()`: the consumed offsets become part of the same transaction.
+4. `commitTransaction()`: the coordinator writes "prepare commit", then puts a **commit marker** into every partition, then writes "complete".
+5. A consumer with `isolation.level=read_committed` gives out records only after their marker. Records of an aborted transaction are skipped.
+
+```properties
+# producer
+transactional.id=order-service-1
+enable.idempotence=true
+acks=all
+# consumer
+isolation.level=read_committed
+enable.auto.commit=false
+```
+
+> It is a two-phase commit between the coordinator and the partitions, and the markers decide what readers see. It covers Kafka only: a database write or an HTTP call is outside, so there I still need an idempotent consumer or an outbox.
+
+? What is zombie fencing in Kafka?
+A zombie is an old producer that seems dead but is still running, for example after a long GC pause. Its replacement is already working, and both could write the same results.
+
+Each time a producer calls `initTransactions()` with the same `transactional.id`, the coordinator raises its **epoch**. A write with an older epoch is refused with `ProducerFencedException`.
+
+```java
+class Coordinator {
+    private final Map<String, Integer> epochs = new ConcurrentHashMap<>();
+    int init(String transactionalId) { return epochs.merge(transactionalId, 1, Integer::sum); }
+    String write(String transactionalId, int epoch) { return epoch == epochs.get(transactionalId) ? "written" : "fenced"; }
+}
+
+Coordinator broker = new Coordinator();
+int old = broker.init("orders-1");         // first instance, then a long pause
+int current = broker.init("orders-1");     // its replacement starts
+
+System.out.println("new instance: " + broker.write("orders-1", current));   // new instance: written
+System.out.println("old instance: " + broker.write("orders-1", old));       // old instance: fenced
+```
+
+> Same transactional.id, higher epoch, and the old one is locked out. So the id must stay the same over a restart, and two live instances must never share it. After a ProducerFencedException the producer must be closed.
+
+? What is the difference between the log end offset, the high watermark and the last stable offset?
+| Offset | Meaning | Who uses it |
+| Log end offset (LEO) | The next offset to be written on one replica | Replication, and the usual lag number |
+| High watermark (HW) | Everything before it is on all in-sync replicas | Normal consumers read up to here |
+| Last stable offset (LSO) | Everything before it belongs to a finished transaction, or to none | read_committed consumers read up to here |
+
+LSO ≤ HW ≤ LEO is always true.
+
+A record between HW and LEO is on the leader but not yet safe. Consumers cannot see it, because it could disappear if the leader fails now.
+
+> Consumers never see data that could be lost in a normal leader change, because they stop at the high watermark. With read_committed they stop even earlier, at the first open transaction.
+
+? Scenario: Lag grows on one partition although the consumer is healthy, and it uses `read_committed`. What is wrong?
+A transaction on that partition was never finished: a **hanging transaction**. The last stable offset cannot move past it. So consumers with `read_committed` get nothing new, while consumers with `read_uncommitted` go on as normal.
+
+**How to find it**
+
+1. Compare the last stable offset with the high watermark for this partition.
+2. List the open transactions with the tool that comes with Kafka:
+
+```bash
+kafka-transactions.sh --bootstrap-server broker:9092 find-hanging --broker-id 1
+kafka-transactions.sh --bootstrap-server broker:9092 abort --topic orders --partition 3 --start-offset 1200
+```
+
+**How to avoid it**
+
+- Always call `abortTransaction()` when something fails.
+- Keep transactions short, and set `transaction.timeout.ms` so the coordinator aborts forgotten ones.
+- Keep clients and brokers up to date.
+
+> The sign is: consumer alive, no errors, stuck at one offset, and only with read_committed. More consumers do not help, because the data is there but is not released.
+
+? What is the difference between eager and cooperative rebalancing, and what does the new protocol in Kafka 4 change?
+| Point | Eager | Cooperative sticky | New protocol (KIP-848) |
+| During a rebalance | Everybody stops and gives back all partitions | Only partitions that move are stopped | Each member moves step by step on its own |
+| Who plans | One consumer, the group leader | One consumer, the group leader | The broker |
+| One slow member | Blocks the whole group | Blocks the next round | Does not block the others |
+| Turn it on | RangeAssignor | CooperativeStickyAssignor | group.protocol=consumer |
+
+The new protocol is ready for production since Kafka 4.0. The brokers support it by default, but each consumer must opt in.
+
+```properties
+# classic protocol, without the full stop
+partition.assignment.strategy=org.apache.kafka.clients.consumer.CooperativeStickyAssignor
+
+# or the new protocol: remove the assignment strategy, session timeout and heartbeat interval from the client
+group.protocol=consumer
+```
+
+> Eager is stop the world. Cooperative moves only what must move. The new protocol puts the plan into the broker, so a rebalance no longer stops the group. To change a running group from eager to cooperative I need two rolling restarts.
+
+? What are share groups ("Queues for Kafka"), and when do you use them?
+In a normal group, one partition belongs to one consumer. In a **share group**, many consumers read the same partition together, and each record is confirmed on its own, like in a classic message queue. They are ready for production since Kafka 4.2.
+
+| Point | Consumer group | Share group |
+| Consumers that can work | At most one for each partition | More than there are partitions |
+| Progress | One offset for each partition | Accept, release or reject for each record |
+| Order | Kept inside a partition | Not kept |
+| A slow record | Blocks the ones behind it | The others go on |
+| Good for | Events, streams, state for each key | Independent jobs: emails, images, slow API calls |
+
+- A record that is not confirmed in time is delivered again, and there is a limit on the number of tries.
+- Delivery is at least once, so the work must be idempotent.
+
+> If order does not matter and I need more workers than partitions, a share group fits. If events of one key must stay in order, I stay with a normal consumer group.
+
+? Records of one partition are processed in parallel. Which offset can you safely commit?
+Only the end of the finished part **without a gap**. If 5, 6 and 8 are done but 7 is not, you can commit 7, which means "start again at 7". Committing 9 would lose record 7 after a crash.
+
+```java
+class OffsetTracker {
+    private final TreeSet<Long> done = new TreeSet<>();
+    private long next;                                   // the offset that is safe to commit
+    OffsetTracker(long start) { next = start; }
+    synchronized long finished(long offset) {
+        done.add(offset);
+        while (done.remove(next)) next++;                // move over everything without a gap
+        return next;
+    }
+}
+
+OffsetTracker partition = new OffsetTracker(5);
+List<Long> commits = new ArrayList<>();
+for (long offset : new long[]{5, 8, 6, 7}) commits.add(partition.finished(offset));
+System.out.println(commits);   // [6, 6, 7, 9]
+```
+
+- Limit how far the workers may run ahead, or one stuck record makes the open list grow for ever.
+- Before a partition is taken away, finish or drop the open work in `onPartitionsRevoked`, then commit.
+
+> Commit the lowest open offset. Records after a gap may be processed again after a crash, so the processing must be idempotent. Confluent's Parallel Consumer library already does this.
+
+? How does the producer choose a partition when the record has no key?
+| Client | Records without a key |
+| Before 2.4 | Round robin, one record after another: many small batches |
+| From 2.4, sticky | Stays on one partition until the batch is full, then changes |
+| From 3.3, improved sticky | Changes after about batch.size bytes, and sends less to slow brokers |
+
+With a key it is always `murmur2(key) % number of partitions`, so the same key goes to the same partition as long as the number of partitions stays the same.
+
+```java
+// the idea for records with a key; Kafka uses murmur2 instead of hashCode
+static int partition(String key, int partitions) { return (key.hashCode() & 0x7fffffff) % partitions; }
+
+System.out.println("same key, same partition: " + (partition("customer-7", 6) == partition("customer-7", 6)));   // same key, same partition: true
+int moved = 0;
+for (int i = 0; i < 1000; i++) if (partition("customer-" + i, 6) != partition("customer-" + i, 8)) moved++;
+System.out.println("after 6 -> 8 partitions many keys move: " + (moved > 500));   // after 6 -> 8 partitions many keys move: true
+```
+
+> Without a key it is sticky batching, not round robin any more. In a short test all records can land on one partition, which looks like a bug but is not.
+
+? Scenario: A consumer group was stopped for ten days. After the restart it reads everything again, or skips data. Why?
+Kafka deletes the committed offsets of a group without members after `offsets.retention.minutes`, 7 days by default. With no stored offset, `auto.offset.reset` decides:
+
+| Value | Result |
+| earliest | Reads everything that is still stored: duplicates |
+| latest (default) | Starts at the end: the records in between are skipped |
+| none | Throws an exception, so a person decides |
+
+The same happens when the group was away longer than the topic keeps its data.
+
+**What to do**
+
+- For important topics use `none`, or `earliest` together with idempotent processing.
+- Raise `offsets.retention.minutes` if groups can pause for long.
+- Set the position by hand before the restart:
+
+```bash
+kafka-consumer-groups.sh --bootstrap-server broker:9092 --group billing --topic orders \
+  --reset-offsets --to-datetime 2026-12-01T00:00:00.000 --execute
+```
+
+> Offsets expire like data does. The default value latest is the dangerous one, because it loses records without any error.
+
+? Scenario: A whole region fails. How do you keep Kafka working?
+| Design | How | Data you can lose | Cost |
+| Stretched cluster | One cluster over 3 near data centres, acks=all | None | Every write waits for another site |
+| Active-passive | MirrorMaker 2 copies to a second cluster | The last seconds | You must switch, and test it |
+| Active-active | Both take writes and copy to each other | The last seconds | Conflicts, and loops must be avoided |
+
+**What people forget**
+
+- Offsets differ between two clusters. MirrorMaker 2 writes checkpoints, so a group can continue near the right place, with some duplicates.
+- Order for a key can break during the switch.
+- Copy the schemas, the access rules and the topic settings too.
+- Plan the way back, not only the way over.
+
+> I first ask how much data may be lost (RPO) and how long the outage may be (RTO). Copying between regions is asynchronous, so RPO is not zero and consumers must accept duplicates. Then I practise the switch regularly.
+
+@2
+? What is a deadline (timeout budget), and why is a fixed timeout in every service not enough?
+Say the user waits 2 seconds. If each of 4 services has its own timeout of 2 seconds, the last ones still work long after the user has gone. With a **deadline**, the first service passes on the time that is left, and everybody stops when it is used up.
+
+```java
+class Deadline {
+    private final long endMs;
+    Deadline(long nowMs, long budgetMs) { endMs = nowMs + budgetMs; }
+    long left(long nowMs) { return Math.max(0, endMs - nowMs); }
+    long timeoutFor(long nowMs, long wantedMs) { return Math.min(wantedMs, left(nowMs)); }
+}
+
+Deadline request = new Deadline(0, 2000);
+System.out.println("first call:  " + request.timeoutFor(0, 1500) + " ms");      // first call:  1500 ms
+System.out.println("second call: " + request.timeoutFor(1400, 1500) + " ms");   // second call: 600 ms
+System.out.println("too late, do not call: " + (request.left(2100) == 0));      // too late, do not call: true
+```
+
+- gRPC has deadlines built in. With HTTP, send the remaining time in a header.
+- Send a duration, not a clock time, because the clocks of two servers differ.
+- Retries must fit into the same budget. With 3 tries in each of 4 layers, the last service can get 3 × 3 × 3 × 3 = 81 calls.
+
+> The caller owns the deadline and passes on what is left. I retry in one layer only, normally the one closest to the failure.
+
+? Scenario: Each service has a good p99, but the page is slow for most users. Why?
+The page calls many services, and it is as slow as the slowest one. If each call is slow in 1% of the cases, a page with 100 calls is slow in 63% of the cases.
+
+```java
+static long slowPages(int calls, double slowShare) { return Math.round(100 * (1 - Math.pow(1 - slowShare, calls))); }
+
+System.out.println("1 call: " + slowPages(1, 0.01) + "%");        // 1 call: 1%
+System.out.println("10 calls: " + slowPages(10, 0.01) + "%");     // 10 calls: 10%
+System.out.println("100 calls: " + slowPages(100, 0.01) + "%");   // 100 calls: 63%
+```
+
+**What helps**
+
+- Fewer calls: batch them, cache them, or build a read model.
+- A time limit for optional parts: show the page without them.
+- Hedged requests: if there is no answer after the p95 time, ask a second copy of the service and take the first answer. Only for reads, and with a limit on the extra load.
+
+> This is tail latency amplification. For a page with many calls the p99 of each service is what most users feel, so I reduce the number of calls first.
+
+? Scenario: Two pods both believe that they hold the distributed lock. How can that happen, and how do you stay safe?
+Pod A takes the lock for 10 seconds, then stands still for 15 seconds (GC, network). The lock expires and pod B takes it. Pod A wakes up and goes on writing. No timeout value solves this.
+
+**Fix: a fencing token.** Every lock comes with a number that grows. The storage remembers the highest number and refuses an older one.
+
+```java
+class Storage {
+    private long highest;
+    synchronized String write(long token, String value) {
+        if (token < highest) return value + ": refused, token " + token + " is old";
+        highest = token;
+        return value + ": saved";
+    }
+}
+
+AtomicLong lockService = new AtomicLong(32);
+Storage storage = new Storage();
+long podA = lockService.incrementAndGet();     // gets the lock, then pauses
+long podB = lockService.incrementAndGet();     // the lock expired, B gets it
+
+System.out.println(storage.write(podB, "pod B"));   // pod B: saved
+System.out.println(storage.write(podA, "pod A"));   // pod A: refused, token 33 is old
+```
+
+In a database the same idea is a version column: `UPDATE … WHERE id = ? AND version = ?`.
+
+> A lock with an expiry time is good for saving work, not for correctness. For correctness, the storage itself must refuse the old holder. ZooKeeper and etcd give a growing number that I can use as the token.
+
+? Scenario: The service gets more traffic than it can handle, and all requests become slow. What do you do before autoscaling helps?
+New pods need a minute or more. Until then, refuse some requests early, so that the rest still get an answer. This is **load shedding**.
+
+1. **Limit the work in progress**, not only requests per second. When the limit is reached, answer 503 or 429 at once with `Retry-After`.
+2. **Drop by importance:** first background work, then recommendations, never checkout.
+3. **Keep queues short.** A request that waited 10 seconds has no user any more.
+4. **Turn off expensive parts** with a feature flag.
+
+```java
+class Limiter {
+    private final Semaphore slots;
+    private final int reserved;                           // kept free for important requests
+    Limiter(int limit, int reserved) { slots = new Semaphore(limit); this.reserved = reserved; }
+    synchronized boolean enter(boolean important) {
+        return (important || slots.availablePermits() > reserved) && slots.tryAcquire();
+    }
+    void leave() { slots.release(); }
+}
+
+Limiter limiter = new Limiter(3, 1);
+List<String> answers = new ArrayList<>();
+for (int i = 0; i < 3; i++) answers.add(limiter.enter(false) ? "ok" : "503");
+answers.add("checkout " + (limiter.enter(true) ? "ok" : "503"));
+System.out.println(answers);   // [ok, ok, 503, checkout ok]
+```
+
+> A service that tries to answer everybody answers nobody. I limit concurrency, refuse early and cheaply, and keep room for the important calls.
+
+? What is a cell-based architecture?
+You run several complete copies of the system, called **cells**. Each cell has its own services, database and queue, and serves a part of the customers. A thin router sends each customer to their cell.
+
+| Point | One large system | Cells |
+| A bad deployment | Hits everybody | Hits one cell |
+| A customer with extreme load | Can slow down everybody | Hits one cell |
+| Growing | Make each part bigger | Add another cell |
+| Price | Lower | More to operate, and data must be split |
+
+- The router must be very simple, because it is the one part that all cells share.
+- Deploy to one cell first, watch it, then go on.
+- Moving a customer to another cell must be possible from the start.
+
+> Cells limit the blast radius. With 10 cells, one failure touches about 10% of the customers. It is worth it for large systems with strict availability, and too much for a small one.
+
+? Scenario: The cache shows an old price for hours after an update, although you delete the cache entry on every change. How?
+A race between a reader and a writer:
+
+1. Reader: cache miss, reads the **old** price from the database.
+2. Writer: saves the new price, deletes the cache entry.
+3. Reader: writes the **old** price into the cache.
+
+```java
+Map<String, Integer> db = new HashMap<>(), cache = new HashMap<>();
+db.put("book", 100);
+
+int readByReader = db.get("book");      // 1. the reader has the old value
+db.put("book", 120);                    // 2. the writer updates
+cache.remove("book");                   //    and deletes the entry
+cache.put("book", readByReader);        // 3. the reader stores the old value
+
+System.out.println("database " + db.get("book") + ", cache " + cache.get("book"));   // database 120, cache 100
+```
+
+**What helps**
+
+- Always set an expiry time. It limits how long a wrong value can live.
+- Store a version with the value, and never replace a newer version with an older one.
+- Update the cache from the change log of the database (CDC), in order.
+- Delete again after a short delay. It is simple, but not a guarantee.
+
+Delete the entry instead of updating it. Two writers that update the cache in a different order leave a wrong value.
+
+> Cache-aside is never fully consistent. I choose an expiry time that the business accepts, and for prices at checkout I read from the database.
+
+? Scenario: One large customer makes the service slow for all the others. How do you protect them?
+This is the **noisy neighbour** problem of systems with many tenants.
+
+- **Limit for each tenant**, not only for the whole service: requests, open calls, and size of an export.
+- **Fair queue:** one queue for each tenant, and take from them in turn. One tenant with 10,000 jobs then waits behind its own jobs only.
+- **Own resources** for the very large ones: their own pool, database or cell.
+- **Measure by tenant.** Without the tenant in logs and metrics you cannot see who it is. Do not use it as a metric label if there are very many tenants.
+
+```java
+Map<String, Deque<String>> queues = new LinkedHashMap<>();
+queues.put("big", new ArrayDeque<>(Arrays.asList("b1", "b2", "b3", "b4")));
+queues.put("small", new ArrayDeque<>(Arrays.asList("s1")));
+
+List<String> order = new ArrayList<>();
+while (queues.values().stream().anyMatch(q -> !q.isEmpty()))
+    for (Deque<String> q : queues.values()) if (!q.isEmpty()) order.add(q.poll());
+System.out.println(order);   // [b1, s1, b2, b3, b4]
+```
+
+> Limits for each tenant first, a fair queue for background jobs, and separate resources only for the few largest customers.
+
+? Scenario: A user saves a change, the next page shows the old data, and they save again. The read side is updated by events. What do you do?
+The read model is some milliseconds or seconds behind. The user must at least see **their own** change ("read your own writes").
+
+| Way | How it works | Price |
+| Show the answer of the command | The page uses the data it just saved | Only this page is right |
+| Wait for a version | The command returns version 42, and the query waits until the read model has 42 | The query can take longer |
+| Read from the write side for a moment | For some seconds after a write, this user reads from the main database | More load there |
+| Say it openly | "Your change is being processed" | Needs a good design |
+
+> I return the new version from the command and let the read side wait for it, with a short limit. Making everything synchronous again would throw away the reason for the split.
+
+? Scenario: Every rolling deployment causes some 502 errors for a few seconds. Why, and how do you fix it?
+When Kubernetes removes a pod, two things start **at the same time**: the pod gets SIGTERM, and the pod is taken out of the load balancers. The second takes a moment. A pod that stops at once still gets requests.
+
+```yaml
+spec:
+  terminationGracePeriodSeconds: 45
+  containers:
+    - name: order-service
+      lifecycle:
+        preStop:
+          exec: { command: ["sleep", "10"] }   # keep serving until the load balancers know
+      readinessProbe:
+        httpGet: { path: /actuator/health/readiness, port: 8080 }
+```
+
+```properties
+server.shutdown=graceful
+spring.lifecycle.timeout-per-shutdown-phase=30s
+```
+
+- 10 s wait + 30 s to finish open requests must be shorter than the grace period of 45 s.
+- On the way up, the readiness probe must say yes only when the service can really work.
+- The keep-alive time of the service must be longer than that of the load balancer, or the balancer uses a connection that has just been closed.
+
+> Stop getting traffic first, stop the process second. The preStop wait closes the gap, and graceful shutdown finishes the open requests.
+
+? How do you choose one leader among several pods, and what can go wrong?
+Use a lease in a system that is strongly consistent: etcd (Kubernetes Lease), ZooKeeper, or a row in the database. The leader renews the lease. When it stops, another pod takes over after the lease has expired.
+
+```sql
+UPDATE leader
+   SET owner = 'pod-7', expires_at = now() + interval '15 seconds', term = term + 1
+ WHERE name = 'billing' AND expires_at < now();
+-- 1 row changed: you are the leader. 0 rows: somebody else is.
+```
+
+**What can go wrong**
+
+- **Two leaders for a moment:** the old one stood still and does not know that it lost the lease. Use `term` as a fencing token.
+- **No leader for a moment:** until the lease has expired. A shorter lease means a faster change, but more false alarms.
+- **Leader does everything:** splitting the work by key is often better than one leader.
+
+> Election gives one leader most of the time, never always. So the work of the leader must be safe if two of them run for a short time.
+
+@3
+? What is the difference between authorization, capture, settlement, void and refund?
+| Step | What happens | Money moves? |
+| Authorization | The bank checks the card and blocks the amount | No |
+| Capture | The merchant asks for the blocked amount, all or a part | It is started |
+| Clearing and settlement | Banks exchange the data and pay the merchant, usually after some days | Yes |
+| Void | Cancels an authorization before capture | No, the block is removed |
+| Refund | Pays back after capture, as a new payment in the other direction | Yes, takes days |
+
+- A shop authorizes with the order and captures when it ships. A digital product is usually captured at once.
+- An authorization expires after some days, and then you need a new one.
+- Capture less than authorized if one article is missing.
+
+> Authorization is a promise, capture asks for the money, settlement delivers it. Before capture I void, and after capture I refund. A void is better, because the customer never sees a charge.
+
+? How do you implement an idempotency key correctly, even when two equal requests arrive at the same moment?
+"Look if the key exists, then insert it" has a gap: both requests look, and both find nothing. The insert itself must decide, with a **unique constraint**.
+
+1. Insert the key with the state IN_PROGRESS and a hash of the request body.
+2. The insert works: do the payment, then save the answer with the key.
+3. The insert fails: finished means return the saved answer. Still in progress means 409, try later.
+4. Same key but a different body: refuse with 422, because it is a mistake of the client.
+
+```java
+class Payments {
+    private final ConcurrentMap<String, CompletableFuture<String>> byKey = new ConcurrentHashMap<>();
+    final AtomicInteger charges = new AtomicInteger();
+
+    String pay(String key, int amount) {
+        CompletableFuture<String> mine = new CompletableFuture<>();
+        CompletableFuture<String> first = byKey.putIfAbsent(key, mine);   // like INSERT with a unique key
+        if (first != null) return first.join();                           // the saved answer
+        mine.complete("payment-" + charges.incrementAndGet() + " " + amount);
+        return mine.join();
+    }
+}
+
+Payments api = new Payments();
+ExecutorService clients = Executors.newFixedThreadPool(20);
+Set<String> answers = new HashSet<>();
+Callable<String> request = () -> api.pay("key-1", 500);
+for (Future<String> f : clients.invokeAll(Collections.nCopies(100, request))) answers.add(f.get());
+clients.shutdown();
+System.out.println(answers + ", charged " + api.charges.get() + " time");   // [payment-1 500], charged 1 time
+```
+
+- The client creates the key, and uses the same one for every retry.
+- Give the same key to the payment provider too.
+- A row that stays IN_PROGRESS after a crash needs a job that asks the provider what really happened.
+
+> The unique constraint is the lock. I save key, body hash, state and answer, and keep them at least as long as clients may retry, for example 24 hours.
+
+? What is a double-entry ledger, and why do payment systems use one?
+Every movement of money is written as at least two entries: one account goes down and another goes up. The sum of all entries of a transaction is always zero. Entries are never changed or deleted. A mistake is corrected by a new entry.
+
+```java
+class Entry {
+    final String tx, account; final long amount;             // in the smallest unit, for example paise
+    Entry(String tx, String account, long amount) { this.tx = tx; this.account = account; this.amount = amount; }
+}
+
+List<Entry> ledger = Arrays.asList(
+    new Entry("t1", "customer", -10000), new Entry("t1", "merchant", 9800), new Entry("t1", "fees", 200),
+    new Entry("t2", "merchant", -4900), new Entry("t2", "customer", 4900));              // a refund
+
+Map<String, Long> balances = new TreeMap<>(), perTx = new TreeMap<>();
+for (Entry e : ledger) {
+    balances.merge(e.account, e.amount, Long::sum);
+    perTx.merge(e.tx, e.amount, Long::sum);
+}
+System.out.println(balances);   // {customer=-5100, fees=200, merchant=4900}
+System.out.println(perTx);      // {t1=0, t2=0}
+```
+
+> The balance is the sum of the entries, so every number can be explained. If a transaction does not add up to zero, there is a bug, and I refuse to save it. A stored balance is only a cache of the ledger.
+
+? What is reconciliation, and how do you build it?
+You compare your own records with the files of the bank or payment provider, usually every day. It finds what no test finds: a lost callback, a double charge, a wrong fee.
+
+| Difference | Usual cause | What to do |
+| Only at the provider | We lost the answer or the webhook | Set our payment to paid, or refund it |
+| Only at our side | The provider never got it, or it settles tomorrow | Wait one more day, then investigate |
+| Different amount | Fees, currency, partial capture | Correct it with a ledger entry |
+| Twice at the provider | A retry without an idempotency key | Refund one |
+
+```java
+Map<String, Integer> ours = new TreeMap<>(), bank = new TreeMap<>();
+ours.put("p1", 500); ours.put("p2", 700); ours.put("p3", 900);
+bank.put("p1", 500); bank.put("p2", 690); bank.put("p4", 100);
+
+Set<String> ids = new TreeSet<>(ours.keySet());
+ids.addAll(bank.keySet());
+Map<String, String> result = new TreeMap<>();
+for (String id : ids) {
+    Integer a = ours.get(id), b = bank.get(id);
+    if (a == null) result.put(id, "missing here");
+    else if (b == null) result.put(id, "missing at bank");
+    else if (!a.equals(b)) result.put(id, "amount " + a + "/" + b);
+}
+System.out.println(result);   // {p2=amount 700/690, p3=missing at bank, p4=missing here}
+```
+
+> Reconciliation is the safety net below all the retries and events. I match by a reference that we send to the provider, correct the simple cases automatically, and give the rest to people with a deadline.
+
+? Why should a payment be a state machine?
+Events arrive twice, late, or in the wrong order. A state machine says which changes are allowed, so a late "failed" can never overwrite "captured".
+
+```java
+class PaymentStates {
+    private final Map<String, List<String>> allowed = new HashMap<>();
+    PaymentStates() {
+        allowed.put("CREATED", Arrays.asList("AUTHORIZED", "FAILED"));
+        allowed.put("AUTHORIZED", Arrays.asList("CAPTURED", "FAILED"));
+        allowed.put("CAPTURED", Arrays.asList("REFUNDED"));
+    }
+    boolean canGo(String from, String to) {
+        return allowed.getOrDefault(from, Collections.emptyList()).contains(to);
+    }
+}
+
+PaymentStates states = new PaymentStates();
+System.out.println(states.canGo("AUTHORIZED", "CAPTURED"));   // true
+System.out.println(states.canGo("CAPTURED", "FAILED"));       // false
+```
+
+In the database the check and the change are one step:
+
+```sql
+UPDATE payment SET status = 'CAPTURED' WHERE id = ? AND status = 'AUTHORIZED';
+-- 0 rows: somebody was faster, or the event is late. Read the row and decide.
+```
+
+> The WHERE with the old status makes the change safe with several servers. I also keep a history table with every change, its time and its reason, for support and audits.
+
+? How do you process webhooks from a payment provider safely?
+1. **Check the signature** over the raw body, before you parse it. Anybody can call a public URL.
+2. **Check the time stamp**, so an old message cannot be sent again.
+3. **Save the event with its id** (unique), answer 200 quickly, and do the work later. Slow answers cause retries.
+4. **Expect duplicates and the wrong order.** Use the state machine, or ask the provider for the current state.
+5. **Do not trust webhooks alone.** Also ask for payments that stay open too long.
+
+```java
+static String sign(String secret, String body) throws Exception {
+    javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+    mac.init(new javax.crypto.spec.SecretKeySpec(secret.getBytes("UTF-8"), "HmacSHA256"));
+    return Base64.getEncoder().encodeToString(mac.doFinal(body.getBytes("UTF-8")));
+}
+static boolean valid(String secret, String body, String signature) throws Exception {
+    return java.security.MessageDigest.isEqual(sign(secret, body).getBytes("UTF-8"), signature.getBytes("UTF-8"));
+}
+
+String body = "{\"payment\":\"p1\",\"status\":\"paid\"}", signature = sign("demo-secret", body);
+System.out.println(valid("demo-secret", body, signature));                        // true
+System.out.println(valid("demo-secret", body.replace("p1", "p2"), signature));    // false
+```
+
+`MessageDigest.isEqual` always needs the same time. `equals` stops at the first difference, which can help an attacker to guess.
+
+> Verify, store, answer 200, then process. The page where the customer returns proves nothing: only a signed webhook or my own call to the provider makes a payment paid.
+
+? Scenario: ₹100 must be split between 3 sellers, and 1 paisa disappears. How do you split money correctly?
+100 ÷ 3 = 33.333…, and three times 33.33 is only 99.99. Count in the smallest unit with whole numbers, and give the remaining units to the first parts.
+
+```java
+static List<Long> split(long amount, int parts) {
+    List<Long> result = new ArrayList<>();
+    for (int i = 0; i < parts; i++) result.add(amount / parts + (i < amount % parts ? 1 : 0));
+    return result;
+}
+
+List<Long> shares = split(10000, 3);     // 100.00 in paise
+System.out.println(shares);   // [3334, 3333, 3333]
+System.out.println(shares.stream().mapToLong(Long::longValue).sum());   // 10000
+```
+
+The number of decimals depends on the currency:
+
+```java
+System.out.println(Currency.getInstance("INR").getDefaultFractionDigits());   // 2
+System.out.println(Currency.getInstance("JPY").getDefaultFractionDigits());   // 0
+System.out.println(Currency.getInstance("KWD").getDefaultFractionDigits());   // 3
+```
+
+> Never double. I use long in the smallest unit or BigDecimal, always store the currency with the amount, round at one agreed place, and check that the parts add up to the whole.
+
+? Scenario: Two payments at the same time spend the same wallet balance. How do you stop it?
+Both read 100, both find 100 ≥ 80, and both subtract. The check and the change must be **one step**.
+
+| Way | How | Good for |
+| Conditional update | UPDATE wallet SET balance = balance - 80 WHERE id = ? AND balance >= 80 | Most cases, simple and fast |
+| Pessimistic lock | SELECT … FOR UPDATE, then check | Several rows or complicated rules |
+| Optimistic lock | A version column, repeat on conflict | Few conflicts |
+| Hold | Reserve first, capture later | An external step in between |
+
+```java
+AtomicLong wallet = new AtomicLong(100);
+LongPredicate spend = amount -> {
+    while (true) {
+        long now = wallet.get();
+        if (now < amount) return false;                        // the check
+        if (wallet.compareAndSet(now, now - amount)) return true;   // and the change, in one step
+    }
+};
+
+ExecutorService pool = Executors.newFixedThreadPool(2);
+Future<Boolean> a = pool.submit(() -> spend.test(80)), b = pool.submit(() -> spend.test(80));
+System.out.println("only one worked: " + (a.get() ^ b.get()) + ", left " + wallet.get());   // only one worked: true, left 20
+pool.shutdown();
+```
+
+> A conditional update, and then I look at the number of changed rows. A CHECK (balance >= 0) in the table is the last safety net. A Java lock does not help with two servers.
+
+? Scenario: One very large merchant gets thousands of payments per second, and all of them wait for the same balance row. What do you do?
+This is a **hot row**. Every payment locks it, so they run one after another.
+
+- **Only append:** write ledger entries, and add them to the balance in the background, many at once. An insert does not block another insert.
+- **Split the balance** into, for example, 16 rows. Each payment adds to a random one, and the balance is the sum.
+- **Collect in memory or by Kafka partition,** and write one update for 500 payments.
+- **Make the transaction shorter:** update the hot row last, and make no remote call while you hold it.
+
+```java
+long[] slots = new long[16];
+Random random = new Random(1);
+for (int i = 0; i < 1000; i++) slots[random.nextInt(slots.length)] += 50;     // 16 rows instead of 1
+
+System.out.println("balance " + Arrays.stream(slots).sum());   // balance 50000
+```
+
+Adding is easy to split. Taking out is harder, because one slot can be empty while the others are not. So take money out of the summed balance, through one controlled path.
+
+> For money that comes in, the exact balance is not needed in the same millisecond, so I append and add up later. LongAdder in Java uses the same idea.
+
+? What is 3-D Secure, and what is a chargeback?
+**3-D Secure** lets the bank of the customer check that the person is the card holder, with a one-time code or the banking app.
+
+1. The shop asks the bank and sends data about the order and the device.
+2. Low risk: the bank says yes without asking the customer ("frictionless").
+3. Otherwise the customer must confirm ("challenge").
+4. The shop sends the proof with the authorization.
+
+A **chargeback** starts when the customer disputes the payment at their bank. The money is taken back from the merchant, with a fee, and the merchant can answer with proof, such as a delivery receipt.
+
+| Point | Refund | Chargeback |
+| Started by | The merchant | The customer, through the bank |
+| Extra fee | Usually none | Yes |
+| Too many | No problem | The merchant can lose the right to accept cards |
+
+> After a successful 3-D Secure check, the liability for fraud usually moves from the merchant to the bank of the customer. It does not help when the customer says that the goods never arrived. In my system a chargeback is its own state with ledger entries and a deadline for the answer.
+
+? Scenario: A UPI payment shows PENDING, and the customer pays again. How do you design for that?
+A UPI payment passes several parties: the customer's app, NPCI, the customer's bank and the merchant's bank. Each step can time out after the money has already been debited. So PENDING means **"we do not know yet"**, not "failed".
+
+1. Create the payment with your own unique reference before you show the QR code or send the request.
+2. Final states come only from a signed callback or from the status API, never from the app of the customer.
+3. For a pending payment, ask the status API again with growing pauses, until it is final.
+4. Do not start a second payment for the order while one is open. Show "We are checking your payment".
+5. If a second one succeeds anyway, keep one and refund the other automatically.
+6. Compare with the settlement file every day.
+
+```java
+class Order {
+    private String openPayment;
+    synchronized String startPayment(String id) {
+        if (openPayment != null) return "wait, " + openPayment + " is still open";
+        openPayment = id;
+        return id + " started";
+    }
+    synchronized void failed() { openPayment = null; }
+}
+
+Order order = new Order();
+System.out.println(order.startPayment("pay-1"));   // pay-1 started
+System.out.println(order.startPayment("pay-2"));   // wait, pay-1 is still open
+order.failed();
+System.out.println(order.startPayment("pay-3"));   // pay-3 started
+```
+
+> Unknown is its own state. I never treat a timeout as a failure when money is involved. I ask for the status, and refund automatically if the customer paid twice.
+
+? Scenario: Your payment provider has an outage. How do you move to a second one without charging twice?
+| What you got from the first provider | Can you try the second one? |
+| Connection refused, nothing was sent | Yes |
+| A clear technical refusal, such as 503 before processing | Yes, if their contract says that nothing was booked |
+| Declined by the bank (no money, stolen card) | No, another provider will not change it |
+| Timeout after sending | No! It may be charged. Ask for the status first |
+
+- Put a common interface in front of the providers (adapter), and store which one was used. The refund must go to the same one.
+- Choose the provider by success rate, cost and card type. A circuit breaker for each one moves the traffic.
+- Saved cards belong to one provider. For a second one you need your own token vault or network tokens.
+- Send some real traffic to the second provider all the time. An untested spare does not work when you need it.
+
+> The question is always: could the first one have charged? Only a clear no allows me to switch. A timeout is not a no.
+
+@4
+? What is AQS (AbstractQueuedSynchronizer), and how do locks use it?
+It is the base class of `ReentrantLock`, `Semaphore`, `CountDownLatch` and `ReentrantReadWriteLock`. It gives two things: an `int state` that is changed with compare-and-set, and a queue of waiting threads. Each class only decides what the number means.
+
+| Class | Meaning of state |
+| ReentrantLock | 0 is free, n means locked n times by the owner |
+| Semaphore | Free permits |
+| CountDownLatch | Counts that are still open |
+| ReentrantReadWriteLock | Upper 16 bits readers, lower 16 bits writer |
+
+```java
+class SimpleLock {
+    private static class Sync extends AbstractQueuedSynchronizer {
+        protected boolean tryAcquire(int n) { return compareAndSetState(0, 1); }
+        protected boolean tryRelease(int n) { setState(0); return true; }
+    }
+    private final Sync sync = new Sync();
+    void lock() { sync.acquire(1); }        // when tryAcquire says no, AQS queues and parks the thread
+    void unlock() { sync.release(1); }      // and wakes up the next one
+}
+
+SimpleLock lock = new SimpleLock();
+int[] count = {0};
+ExecutorService pool = Executors.newFixedThreadPool(8);
+for (int i = 0; i < 10000; i++) pool.execute(() -> { lock.lock(); try { count[0]++; } finally { lock.unlock(); } });
+pool.shutdown();
+pool.awaitTermination(10, TimeUnit.SECONDS);
+System.out.println(count[0]);   // 10000
+```
+
+> One atomic number plus a queue. acquire first tries a compare-and-set, and only if that fails the thread goes into the queue and is parked. Fair locks look at the queue first, unfair ones may jump in.
+
+? What is compare-and-set (CAS), and what is the ABA problem?
+CAS changes a value only if it still has the value you expect, as one step of the CPU. Threads do not block. If it fails, they read again and repeat.
+
+**ABA:** a thread reads A. Others change it to B and back to A. The CAS works, although something happened in between. For a counter this is harmless. For a linked structure, the node can be the same while its neighbours are not. The fix is a version number.
+
+```java
+AtomicStampedReference<String> top = new AtomicStampedReference<>("A", 0);
+int stamp = top.getStamp();                          // thread 1 reads A, version 0
+
+top.compareAndSet("A", "B", 0, 1);                   // thread 2: A to B
+top.compareAndSet("B", "A", 1, 2);                   // thread 2: B back to A
+
+System.out.println("value still A: " + "A".equals(top.getReference()));                 // value still A: true
+System.out.println("thread 1 succeeds: " + top.compareAndSet("A", "C", stamp, stamp + 1));   // thread 1 succeeds: false
+```
+
+> CAS is optimistic: good with few conflicts, wasted CPU with many. In Java, garbage collection already avoids many ABA cases, because an object cannot be reused while somebody still has it. For the rest there is AtomicStampedReference.
+
+? When is `LongAdder` better than `AtomicLong`?
+With many threads, `AtomicLong` makes all of them fight for one value, and most CAS tries fail. `LongAdder` spreads the additions over several cells and adds them up when you ask for the sum.
+
+| Point | AtomicLong | LongAdder |
+| Many threads write | Slow, many retries | Fast |
+| Reading | One read, exact | Adds all cells; not an exact moment while others write |
+| compareAndSet, incrementAndGet | Yes | No |
+| Memory | Small | More |
+| Use it for | Ids, limits, checks | Counters and metrics |
+
+```java
+LongAdder hits = new LongAdder();
+ExecutorService pool = Executors.newFixedThreadPool(8);
+for (int i = 0; i < 100000; i++) pool.execute(hits::increment);
+pool.shutdown();
+pool.awaitTermination(10, TimeUnit.SECONDS);
+System.out.println(hits.sum());   // 100000
+```
+
+> LongAdder for statistics, AtomicLong when I need the value of each step, such as the next id.
+
+? Why does double-checked locking need `volatile`?
+`instance = new Config()` is three steps: get memory, run the constructor, store the reference. Without `volatile`, another thread may see the reference **before** the constructor's writes. The first check then returns a half-built object.
+
+```java
+class Config {
+    private static volatile Config instance;       // volatile is not optional
+    final int timeout;
+    private Config() { timeout = 30; }
+
+    static Config get() {
+        Config c = instance;                       // one volatile read in the normal case
+        if (c == null) {
+            synchronized (Config.class) {
+                c = instance;
+                if (c == null) instance = c = new Config();
+            }
+        }
+        return c;
+    }
+}
+
+System.out.println(Config.get() == Config.get());   // true
+System.out.println(Config.get().timeout);           // 30
+```
+
+The holder class is simpler, because the JVM guarantees that a class is initialized once:
+
+```java
+class Settings {
+    private static class Holder { static final Settings INSTANCE = new Settings(); }
+    static Settings get() { return Holder.INSTANCE; }
+}
+System.out.println(Settings.get() == Settings.get());   // true
+```
+
+> volatile creates a happens-before between storing the reference and reading it, so the reader sees a complete object. In new code I use the holder idiom, an enum, or a Spring bean.
+
+? What is safe publication, and what does `final` guarantee?
+An object is published safely when every thread that sees the reference also sees its fields as they were after the constructor. Four ways:
+
+- Store it in a static field with an initializer.
+- Store it in a `volatile` field or an `AtomicReference`.
+- Store it in a `final` field of an object that is itself built correctly.
+- Store and read it under the same lock, or through a concurrent collection.
+
+**final** gives a special promise: after the constructor ends, any thread sees the right values of the final fields, even without a lock. This is only true if `this` does not escape from the constructor.
+
+```java
+final class Money {
+    private final String currency; private final long amount;
+    Money(String currency, long amount) { this.currency = currency; this.amount = amount; }
+    Money plus(long more) { return new Money(currency, amount + more); }
+    public String toString() { return amount + " " + currency; }
+}
+
+BlockingQueue<Money> queue = new ArrayBlockingQueue<>(1);      // a concurrent collection publishes safely
+new Thread(() -> queue.add(new Money("INR", 500).plus(50))).start();
+System.out.println(queue.take());   // 550 INR
+```
+
+> Immutable objects are the easiest thread safety: all fields final, no setters, nothing escapes from the constructor. The typical mistake is to register a listener or start a thread inside the constructor.
+
+? What is false sharing?
+The CPU does not load single variables but blocks of usually 64 bytes, called cache lines. If two threads write two **different** variables that lie in the same line, each write makes the line invalid for the other CPU core. The program is correct, but it can be several times slower.
+
+- It happens with counters next to each other in one array or one object, written by different threads.
+- `LongAdder` avoids it: its cells are kept apart with `@Contended`.
+- `@jdk.internal.vm.annotation.Contended` is internal to the JDK. In your own code, use local variables and combine at the end.
+
+```java
+int threads = 4;
+ExecutorService pool = Executors.newFixedThreadPool(threads);
+List<Callable<Long>> tasks = new ArrayList<>();
+for (int t = 0; t < threads; t++) {
+    tasks.add(() -> {
+        long local = 0;                      // on the stack of this thread, nothing is shared
+        for (int i = 0; i < 1000000; i++) local++;
+        return local;                        // combined once at the end
+    });
+}
+long total = 0;
+for (Future<Long> f : pool.invokeAll(tasks)) total += f.get();
+System.out.println(total);   // 4000000
+pool.shutdown();
+```
+
+> Different variables, same cache line. I look for it only when a profiler shows that more threads make a hot loop slower. The usual fix is to count locally and add up once.
+
+? When do you use a `Phaser` instead of `CountDownLatch` or `CyclicBarrier`?
+| Point | CountDownLatch | CyclicBarrier | Phaser |
+| Can be used again | No | Yes | Yes |
+| Number of threads | Fixed | Fixed | Can change while it runs |
+| Who waits | Others wait for the count | All wait for each other | Both ways |
+| Good for | Start or end of a group | Rounds of equal steps | Several phases, and members that come and go |
+
+```java
+Phaser phaser = new Phaser(1);                       // 1 for the main thread
+List<String> log = Collections.synchronizedList(new ArrayList<>());
+
+for (int w = 0; w < 3; w++) {
+    phaser.register();                               // one more member
+    new Thread(() -> {
+        log.add("load");
+        phaser.arriveAndAwaitAdvance();              // wait until all have loaded
+        log.add("save");
+        phaser.arriveAndDeregister();
+    }).start();
+}
+phaser.arriveAndAwaitAdvance();                      // end of phase 0
+phaser.arriveAndAwaitAdvance();                      // end of phase 1
+System.out.println(log);   // [load, load, load, save, save, save]
+```
+
+> A latch for "wait until n things have happened", a barrier for equal rounds, a Phaser when the number of members changes. In business code CompletableFuture is usually easier to read.
+
+? Is a `volatile` array thread safe?
+No. `volatile` covers only the reference to the array, not its elements. The same is true for a `volatile List` or `Map`: the reference is visible, but changes inside are not protected. For elements use `AtomicIntegerArray`.
+
+```java
+AtomicIntegerArray seats = new AtomicIntegerArray(3);
+ExecutorService pool = Executors.newFixedThreadPool(4);
+for (int i = 0; i < 3000; i++) {
+    int seat = i % 3;
+    pool.execute(() -> seats.incrementAndGet(seat));
+}
+pool.shutdown();
+pool.awaitTermination(10, TimeUnit.SECONDS);
+System.out.println(seats);   // [1000, 1000, 1000]
+```
+
+A good use of `volatile` with a collection is to replace it completely: build a new unchangeable map, then store the reference. Readers see the old map or the new one, never something in between.
+
+> volatile is about the variable, not about the object behind it. For configuration I swap an immutable map through a volatile field. For counters in an array I use AtomicIntegerArray.
+
+? Why must `wait()` be called in a loop, and how do you write a bounded queue with `Condition`?
+A thread can wake up although its condition is not true. There are **spurious wakeups**, and another thread may have taken the element first. So check again after waking up: `while`, never `if`.
+
+```java
+class BoundedQueue<T> {
+    private final Deque<T> items = new ArrayDeque<>();
+    private final int max;
+    private final Lock lock = new ReentrantLock();
+    private final Condition notFull = lock.newCondition(), notEmpty = lock.newCondition();
+    BoundedQueue(int max) { this.max = max; }
+
+    void put(T item) throws InterruptedException {
+        lock.lock();
+        try {
+            while (items.size() == max) notFull.await();      // while, not if
+            items.addLast(item);
+            notEmpty.signal();                                // wakes only a consumer
+        } finally { lock.unlock(); }
+    }
+    T take() throws InterruptedException {
+        lock.lock();
+        try {
+            while (items.isEmpty()) notEmpty.await();
+            T item = items.removeFirst();
+            notFull.signal();
+            return item;
+        } finally { lock.unlock(); }
+    }
+}
+
+BoundedQueue<Integer> queue = new BoundedQueue<>(2);
+ExecutorService producer = Executors.newSingleThreadExecutor();
+producer.submit(() -> { for (int i = 1; i <= 5; i++) queue.put(i); return null; });
+
+List<Integer> taken = new ArrayList<>();
+for (int i = 0; i < 5; i++) taken.add(queue.take());
+System.out.println(taken);   // [1, 2, 3, 4, 5]
+producer.shutdown();
+```
+
+> With wait and notify all threads share one waiting room, so I need notifyAll. With two Conditions I wake exactly the right side. In real code I use ArrayBlockingQueue, which is built like this.
+
+? Scenario: Updates of the same account must not overlap, but different accounts should run in parallel. How do you lock?
+One lock for everything is too slow, and one lock object for each account never goes away. **Lock striping** uses a fixed number of locks and chooses one by the key.
+
+```java
+class Striped {
+    private final Lock[] locks = new Lock[64];
+    Striped() { for (int i = 0; i < locks.length; i++) locks[i] = new ReentrantLock(); }
+    void run(Object key, Runnable work) {
+        Lock lock = locks[(key.hashCode() & 0x7fffffff) % locks.length];
+        lock.lock();
+        try { work.run(); } finally { lock.unlock(); }
+    }
+}
+
+Striped striped = new Striped();
+Map<String, int[]> balances = new HashMap<>();
+for (String account : Arrays.asList("A", "B")) balances.put(account, new int[1]);
+
+ExecutorService pool = Executors.newFixedThreadPool(8);
+for (int i = 0; i < 10000; i++) {
+    String account = i % 2 == 0 ? "A" : "B";
+    pool.execute(() -> striped.run(account, () -> balances.get(account)[0]++));
+}
+pool.shutdown();
+pool.awaitTermination(10, TimeUnit.SECONDS);
+System.out.println(balances.get("A")[0] + ", " + balances.get("B")[0]);   // 5000, 5000
+```
+
+- Never use `synchronized (accountId.intern())`: unrelated code can lock the same string.
+- For a transfer between two accounts, always take the two locks in the same order, or you get a deadlock.
+- With several servers, the lock must be in the database.
+
+> Striping: same key, same lock, limited memory. Guava has it ready as Striped. ConcurrentHashMap.compute() is another simple way, because it locks for one key.
+
+? How can a program find a deadlock by itself?
+`ThreadMXBean.findDeadlockedThreads()` returns the threads that wait for each other. You can call it from a health check or a scheduled task.
+
+```java
+ReentrantLock first = new ReentrantLock(), second = new ReentrantLock();
+CountDownLatch bothHoldOne = new CountDownLatch(2);
+
+BiFunction<Lock, Lock, Thread> locker = (a, b) -> new Thread(() -> {
+    try {
+        a.lockInterruptibly();
+        bothHoldOne.countDown();
+        bothHoldOne.await();
+        b.lockInterruptibly();                  // each one waits for the other
+    } catch (InterruptedException e) { /* ends the deadlock */ }
+});
+Thread t1 = locker.apply(first, second), t2 = locker.apply(second, first);
+t1.start();
+t2.start();
+
+java.lang.management.ThreadMXBean threads = java.lang.management.ManagementFactory.getThreadMXBean();
+long[] stuck = null;
+for (int i = 0; i < 100 && stuck == null; i++) { Thread.sleep(50); stuck = threads.findDeadlockedThreads(); }
+
+System.out.println("deadlocked threads: " + (stuck == null ? 0 : stuck.length));   // deadlocked threads: 2
+t1.interrupt();
+t2.interrupt();
+```
+
+The program can be stopped here only because it uses `lockInterruptibly()`. A deadlock with `synchronized` needs a restart.
+
+> From outside I use jcmd <pid> Thread.print, which prints the deadlock at the end. It does not see a pool that waits for itself, because no lock is involved. To avoid deadlocks: the same order everywhere, tryLock with a time limit, and no remote calls while holding a lock.
+
+@5
+? Why does `ConcurrentHashMap` not allow null keys or null values?
+Because `get(key) == null` must have exactly one meaning: **the key is not there**.
+
+In a `HashMap`, null can mean "no entry" or "an entry with the value null", and you can ask `containsKey` to find out. With several threads that does not work: between `get` and `containsKey`, another thread can add or remove the key. The two answers belong to different moments. Doug Lea, who wrote the class, therefore did not allow null at all.
+
+```java
+Map<String, String> normal = new HashMap<>();
+normal.put("phone", null);
+System.out.println(normal.get("phone") + " " + normal.containsKey("phone"));   // null true
+System.out.println(normal.get("email") + " " + normal.containsKey("email"));   // null false
+
+Map<String, String> concurrent = new ConcurrentHashMap<>();
+try { concurrent.put("phone", null); }
+catch (NullPointerException e) {
+    System.out.println("null value: NullPointerException");   // null value: NullPointerException
+}
+try { concurrent.put(null, "123"); }
+catch (NullPointerException e) {
+    System.out.println("null key: NullPointerException");     // null key: NullPointerException
+}
+```
+
+The atomic methods need the same rule: `putIfAbsent` returns null for "it was not there", and `compute` and `merge` remove the entry when the function returns null.
+
+| Map | Null key | Null value |
+| HashMap, LinkedHashMap | One | Yes |
+| TreeMap | No, with natural order | Yes |
+| Hashtable | No | No |
+| ConcurrentHashMap | No | No |
+| ConcurrentSkipListMap | No | No |
+
+If you need "known, but empty", store an `Optional` or your own constant such as `NONE`.
+
+> Null would be ambiguous, and in a concurrent map I cannot solve that with containsKey, because the map can change between the two calls. So null always means "not there".
+
+? Is this safe with a `ConcurrentHashMap`: `if (!map.containsKey(k)) map.put(k, v)`?
+No. Each call is safe, but the two together are not. Another thread can put a value between them. The same is true for `map.put(k, map.get(k) + 1)`. Use one atomic method instead.
+
+```java
+ConcurrentMap<String, Integer> map = new ConcurrentHashMap<>();
+map.put("safe", 0);
+ExecutorService pool = Executors.newFixedThreadPool(8);
+for (int i = 0; i < 10000; i++) pool.execute(() -> map.merge("safe", 1, Integer::sum));
+pool.shutdown();
+pool.awaitTermination(10, TimeUnit.SECONDS);
+System.out.println(map.get("safe"));   // 10000
+```
+
+| You want to | Use |
+| Add if missing | putIfAbsent(k, v) |
+| Create only if missing | computeIfAbsent(k, f) |
+| Count or add up | merge(k, 1, Integer::sum) |
+| Change by the old value | compute(k, f) or computeIfPresent(k, f) |
+| Change only if still the same | replace(k, oldValue, newValue) |
+| Remove only if still the same | remove(k, value) |
+
+> A thread-safe map does not make my sequence of calls safe. Check-then-act and read-change-write must be one call. For a counter with very many updates I use a map with LongAdder values.
+
+? How does `ConcurrentHashMap` count its elements, and why is `size()` only an estimate?
+One shared counter would make all writers wait for each other. So the map works like `LongAdder`: there is a base count, and extra `CounterCell`s when several threads write at once. `size()` adds them up without a lock. While others write, the result can already be old when you get it.
+
+```java
+ConcurrentHashMap<Integer, Boolean> map = new ConcurrentHashMap<>();
+ExecutorService pool = Executors.newFixedThreadPool(4);
+for (int i = 0; i < 5000; i++) { int k = i; pool.execute(() -> map.put(k, true)); }
+pool.shutdown();
+pool.awaitTermination(10, TimeUnit.SECONDS);
+System.out.println(map.size() + " " + map.mappingCount());   // 5000 5000
+```
+
+- When nobody writes, the number is exact.
+- `mappingCount()` returns a `long` and is preferred for very large maps, because `size()` stops at `Integer.MAX_VALUE`.
+- Never write `if (map.size() < 100) map.put(…)` as a limit. Use a `Semaphore`.
+
+> No lock, so no exact moment. It is fine for monitoring, and wrong for decisions.
+
+? How does `ConcurrentHashMap` grow while other threads use it?
+In Java 8 and later the threads **help each other**, and nobody stops the whole map.
+
+1. When the table is about 75% full, a thread creates a table of double size.
+2. The old buckets are divided into ranges of at least 16. Each helping thread takes one range.
+3. A bucket is locked for the short time while it is moved. Its nodes stay at index `i` or go to `i + old size`.
+4. The old bucket then holds a **ForwardingNode**, which says "look in the new table".
+5. A reader follows this node. A writer that finds it helps with the move first.
+6. The last thread puts the new table in place.
+
+```java
+int oldSize = 16, newSize = 32, hashA = 5, hashB = 21;
+System.out.println((hashA & (oldSize - 1)) + " and " + (hashB & (oldSize - 1)));   // 5 and 5
+System.out.println((hashA & (newSize - 1)) + " and " + (hashB & (newSize - 1)));   // 5 and 21
+```
+
+If you know the number of entries, give it to the constructor, and most of this work is not needed.
+
+> Reads never block, writers help, and a ForwardingNode marks what has already been moved. In Java 7 each segment grew alone under its own lock.
+
+? What can go wrong inside `computeIfAbsent()` of a `ConcurrentHashMap`?
+The function runs while the bucket is **locked**. That guarantees that it runs only once for each key, but it has a price.
+
+- **Slow function:** a call to a database in there blocks all other writers whose keys are in the same bucket, and a resize too.
+- **Changing the same map inside the function:** not allowed. It throws `IllegalStateException: Recursive update`, and on Java 8 it can hang for ever.
+- **The function returns null:** nothing is stored, and the result is null.
+- **The function throws:** nothing is stored, and the caller gets the exception.
+
+For slow work, put a future into the map. The lock is then held only for a moment:
+
+```java
+ConcurrentMap<String, CompletableFuture<String>> cache = new ConcurrentHashMap<>();
+AtomicInteger loads = new AtomicInteger();
+Function<String, String> slowLoad = key -> { loads.incrementAndGet(); return "user " + key; };
+
+Function<String, String> get = key ->
+    cache.computeIfAbsent(key, k -> CompletableFuture.supplyAsync(() -> slowLoad.apply(k))).join();
+
+System.out.println(get.apply("7") + ", " + get.apply("7") + ", loads: " + loads.get());   // user 7, user 7, loads: 1
+```
+
+> Keep the function short, without I/O, and never touch the same map in it. For a real cache with expiry I use Caffeine.
+
+? Scenario: You use `ConcurrentHashMap<String, List<Order>>`, and orders still get lost. Why?
+The map is thread safe, but the `ArrayList` inside it is not. Two threads get the same list and call `add` at the same time.
+
+```java
+ConcurrentMap<String, List<Integer>> orders = new ConcurrentHashMap<>();
+ExecutorService pool = Executors.newFixedThreadPool(8);
+for (int i = 0; i < 10000; i++) {
+    int id = i;
+    pool.execute(() -> orders.compute("asha", (customer, list) -> {     // the change happens inside compute
+        if (list == null) list = new ArrayList<>();
+        list.add(id);
+        return list;
+    }));
+}
+pool.shutdown();
+pool.awaitTermination(10, TimeUnit.SECONDS);
+System.out.println(orders.get("asha").size());   // 10000
+```
+
+| Fix | Remark |
+| Change the list inside compute() | Reading it from outside at the same time is still not safe |
+| computeIfAbsent(k, x -> new ConcurrentLinkedQueue<>()).add(order) | Simple, and safe to read |
+| Collections.synchronizedList inside | You must lock it yourself when you iterate |
+| CopyOnWriteArrayList inside | Only for few writes |
+
+> A concurrent collection protects its own structure, not the objects in it. I would use computeIfAbsent with a concurrent queue.
+
+? Scenario: `Collections.synchronizedMap` still throws `ConcurrentModificationException`. Why?
+It locks every single method, but an iteration is many calls. Another thread can change the map between two of them. You must hold the lock for the whole loop, and it must be the lock of the wrapper itself.
+
+```java
+Map<Integer, String> map = Collections.synchronizedMap(new HashMap<>());
+for (int i = 0; i < 5; i++) map.put(i, "v" + i);
+
+try {
+    for (Integer key : map.keySet()) map.put(key + 100, "new");      // a change during the loop
+} catch (ConcurrentModificationException e) {
+    System.out.println("synchronizedMap: ConcurrentModificationException");   // synchronizedMap: ConcurrentModificationException
+}
+
+int seen = 0;
+synchronized (map) { for (String v : map.values()) seen++; }          // the right way with other threads
+System.out.println("seen in one go: " + (seen >= 5));   // seen in one go: true
+
+Map<Integer, String> concurrent = new ConcurrentHashMap<>(map);
+for (Integer key : concurrent.keySet()) concurrent.remove(key);       // allowed
+System.out.println("ConcurrentHashMap left: " + concurrent.size());   // ConcurrentHashMap left: 0
+```
+
+> synchronizedMap is one lock for each call. ConcurrentHashMap has iterators that are weakly consistent: no exception, each element at most once, and changes made during the loop may or may not be seen.
+
+? When do you use `ConcurrentSkipListMap`?
+When you need a map that is **sorted and thread safe**. It is the concurrent brother of `TreeMap`. A skip list is a linked list with several express lanes on top, so searching takes O(log n), and inserting changes only a few links without locking the map.
+
+```java
+ConcurrentNavigableMap<Integer, String> prices = new ConcurrentSkipListMap<>();
+prices.put(100, "bronze");
+prices.put(500, "silver");
+prices.put(1000, "gold");
+
+System.out.println(prices.floorEntry(700));        // 500=silver
+System.out.println(prices.headMap(500, true));     // {100=bronze, 500=silver}
+System.out.println(prices.firstKey() + " to " + prices.lastKey());   // 100 to 1000
+```
+
+| Point | ConcurrentHashMap | ConcurrentSkipListMap |
+| get and put | O(1) on average | O(log n) |
+| Sorted, ranges, floor, first | No | Yes |
+| size() | Fast | Must walk through all elements |
+
+> For time windows, price steps or a ranking with many threads. If I do not need the order, ConcurrentHashMap is faster. ConcurrentSkipListSet is the same idea for a set.
+
+? What is the difference between `ConcurrentLinkedQueue`, `ArrayBlockingQueue` and `LinkedBlockingQueue`?
+| Point | ConcurrentLinkedQueue | ArrayBlockingQueue | LinkedBlockingQueue |
+| Waits when empty or full | Never | Yes | Yes |
+| Size limit | None | Always | Optional |
+| How it is protected | CAS, no lock | One lock | Two locks, one for each end |
+| size() | Walks through all elements | Fast | Fast |
+
+A `BlockingQueue` has four kinds of methods:
+
+| When it is full or empty | Insert | Remove |
+| Throws an exception | add(e) | remove() |
+| Returns false or null | offer(e) | poll() |
+| Waits | put(e) | take() |
+| Waits for a limited time | offer(e, time, unit) | poll(time, unit) |
+
+```java
+BlockingQueue<String> queue = new ArrayBlockingQueue<>(1);
+System.out.println(queue.offer("a") + " " + queue.offer("b"));   // true false
+try { queue.add("c"); }
+catch (IllegalStateException e) {
+    System.out.println(e.getMessage());   // Queue full
+}
+System.out.println(queue.poll() + " " + queue.poll(10, TimeUnit.MILLISECONDS));   // a null
+```
+
+> Producer and consumer with a limit: ArrayBlockingQueue with put and take, because it slows the producer down. ConcurrentLinkedQueue only when nobody should ever wait. The classic bug is a loop with poll() that burns the CPU when the queue is empty.
+
+? Scenario: Cancel every order that is not paid within 15 minutes. Which concurrent collection fits?
+A `DelayQueue`. `take()` waits until the delay of the first element is over, so you need no loop that searches all orders.
+
+```java
+class Unpaid implements Delayed {
+    final String id; final long endNanos;
+    Unpaid(String id, long ms) { this.id = id; endNanos = System.nanoTime() + ms * 1000000; }
+    public long getDelay(TimeUnit unit) { return unit.convert(endNanos - System.nanoTime(), TimeUnit.NANOSECONDS); }
+    public int compareTo(Delayed other) { return Long.compare(getDelay(TimeUnit.NANOSECONDS), other.getDelay(TimeUnit.NANOSECONDS)); }
+}
+
+DelayQueue<Unpaid> queue = new DelayQueue<>();
+queue.add(new Unpaid("order-2", 300));      // 15 minutes in real life
+queue.add(new Unpaid("order-1", 100));
+
+System.out.println(queue.poll());           // null
+System.out.println(queue.take().id);        // order-1
+System.out.println(queue.take().id);        // order-2
+```
+
+- When it is taken out, check in the database that it is still unpaid: `UPDATE … WHERE id = ? AND status = 'PENDING'`.
+- The queue is only in memory. After a restart it is empty.
+
+> DelayQueue is right inside one process. For real orders I store the end time in the database and let a job look for expired ones, or use a delayed message, so a restart loses nothing.
+
+? How do you get a thread-safe `Set` in Java?
+There is no class `ConcurrentHashSet`. These are the choices:
+
+| Set | Based on | Good for |
+| ConcurrentHashMap.newKeySet() | ConcurrentHashMap | The normal choice |
+| ConcurrentSkipListSet | Skip list | Sorted order |
+| CopyOnWriteArraySet | Array that is copied on each write | Very few elements and writes, such as listeners |
+| Collections.synchronizedSet(set) | One lock | Old code; lock it yourself to iterate |
+
+```java
+Set<Integer> seen = ConcurrentHashMap.newKeySet();
+AtomicInteger firstTime = new AtomicInteger();
+ExecutorService pool = Executors.newFixedThreadPool(8);
+for (int i = 0; i < 10000; i++) {
+    int event = i % 100;                                     // each event comes 100 times
+    pool.execute(() -> { if (seen.add(event)) firstTime.incrementAndGet(); });
+}
+pool.shutdown();
+pool.awaitTermination(10, TimeUnit.SECONDS);
+System.out.println("processed once: " + firstTime.get());   // processed once: 100
+```
+
+> newKeySet(), and I use the result of add(): it is true for exactly one thread. That replaces contains followed by add, which would be a race.
+
+? Scenario: Write a small thread-safe LRU cache. What is wrong with a `ConcurrentHashMap` here?
+An LRU cache must change the order on **every read**. `ConcurrentHashMap` keeps no order and no size limit. The short solution is a `LinkedHashMap` in access order behind a lock.
+
+```java
+class LruCache<K, V> {
+    private final Map<K, V> map;
+    LruCache(int max) {
+        map = new LinkedHashMap<K, V>(16, 0.75f, true) {                    // true: order by last access
+            @Override protected boolean removeEldestEntry(Map.Entry<K, V> eldest) { return size() > max; }
+        };
+    }
+    synchronized V get(K key) { return map.get(key); }                      // a read changes the order, so it needs the lock
+    synchronized void put(K key, V value) { map.put(key, value); }
+    @Override public synchronized String toString() { return map.keySet().toString(); }
+}
+
+LruCache<String, Integer> cache = new LruCache<>(2);
+cache.put("a", 1);
+cache.put("b", 2);
+cache.get("a");            // a is now the newest
+cache.put("c", 3);         // b goes out
+System.out.println(cache);   // [a, c]
+```
+
+A `ReadWriteLock` does not help. `get` changes the order, so every read would need the write lock.
+
+> With a lock it is simple and correct, and fast enough for many cases. Under high load I use Caffeine: it writes the accesses to buffers and updates the order later, so reads do not wait for each other.
+
+? What are the bulk operations of `ConcurrentHashMap`, and what is the parallelism threshold?
+`forEach`, `search` and `reduce` work on the whole map, and can use several threads. The first argument is the number of elements from which they may run in parallel: `1` for as much as possible, `Long.MAX_VALUE` for one thread only.
+
+```java
+ConcurrentHashMap<String, Long> sales = new ConcurrentHashMap<>();
+sales.put("Pune", 300L);
+sales.put("Delhi", 500L);
+sales.put("Mumbai", 200L);
+
+long one = Long.MAX_VALUE;                                             // one thread
+System.out.println(sales.reduceValues(one, Long::sum));               // 1000
+String big = sales.search(one, (city, n) -> n > 400 ? city : null);
+System.out.println(big);   // Delhi
+System.out.println(sales.reduceValuesToLong(1, Long::longValue, 0, Long::max));   // 500
+```
+
+- They need no lock, and see changes that happen at the same time or not. So the result is not a snapshot.
+- They use the common ForkJoinPool, like parallel streams. So no blocking calls in the function.
+- `search` stops at the first result that is not null.
+
+> Useful for statistics over a large live map. For a small map the parallel version is slower, so I pass a high threshold.
