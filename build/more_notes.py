@@ -1731,4 +1731,4 @@ Idempotency-Key: order-request-abc123
 ]
 
 SOURCES = [('Kafka Interview Questions (100+)', 112), ('React Interview Notes (100 questions)', 100), ('REST API & HTTP Methods (20 Q&A)', 20),
-           ('Java 8 Stream API question bank', 85), ('Executor framework question bank', 50)]
+           ('Java 8 Stream API question bank', 85), ('Executor framework question bank', 50), ('Advanced question bank', 56)]

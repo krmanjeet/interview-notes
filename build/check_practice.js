@@ -1,10 +1,10 @@
-// Runs every Java example of the two practice files (compiled for Java 8, the way the editor does it) and
+// Runs every Java example of the three practice files (compiled for Java 8, the way the editor does it) and
 // compares each printed line with the comment after its println.  Needs a JDK (21 or newer).   node build/check_practice.js
 const fs = require('fs'), os = require('os'), path = require('path'), { execFileSync } = require('child_process');
 const { prepare, complete, inMain } = require('../assets/java.js');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'practice-')), want = {};
 let n = 0, skipped = 0;
-for (const file of ['programming_practice', 'executor_framework']) {
+for (const file of ['programming_practice', 'executor_framework', 'advanced_questions']) {
   const text = fs.readFileSync(path.join(__dirname, file + '.txt'), 'utf8').replace(/\r/g, ''), before = n;
   let q = 0;
   for (const part of text.split(/^(?=\? )/m).slice(1)) {
