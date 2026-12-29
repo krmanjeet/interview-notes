@@ -1085,6 +1085,19 @@ def main():
     for name, title in (('executor-workflow', 'Java ExecutorService workflow'), ('executor-pool-types', 'ExecutorService: the five thread pool types')):
         vis.append({'src': f'img/{name}.jpg', 'title': title, 't': 'executors'})
 
+    # the site is public: the sample introduction keeps its text without the real name and employers
+    def public(s):
+        hits = 0
+        for old, new in ((r'I am [A-Z]\w+ [A-Z]\w+, a Java', 'I am [your name], a Java'), (r'At [A-Z][\w ]+, my work', 'In my recent role, my work'),
+                         (r'I worked with [A-Z][\w ]+ on enterprise', 'I worked on enterprise')):
+            s, n = re.subn(old, new, s)
+            hits += n
+        return s, hits
+    intro = next(q for q in questions if q['q'] == 'Introducing yourself for a senior Java or lead role')
+    intro['x'] = public(intro['x'])[0]
+    answers[intro['t']][intro['id']], hits = public(answers[intro['t']][intro['id']])
+    assert hits == 3, 'the introduction has changed: check it for private names'
+
     topic_counts = Counter(q['t'] for q in questions)
     topics = [{'slug': t['slug'], 'name': t['name'], 'icon': t['icon'], 'n': topic_counts.get(t['slug'], 0), 'desc': t['desc']}
               for t in TOPICS if topic_counts.get(t['slug'], 0)]
