@@ -20,6 +20,8 @@ TOPICS = [
      'kw': r'(?!x)x'},   # filled only from executor_framework.txt
     {'slug': 'advanced', 'name': 'Advanced Interview Questions', 'icon': '🎯', 'desc': 'Senior-level Kafka, microservices, payments, concurrency and concurrent collections, with examples you can run.',
      'kw': r'(?!x)x'},   # filled only from advanced_questions.txt
+    {'slug': 'project-answers', 'name': 'Project Interview Answers', 'icon': '💼', 'desc': 'Spoken answers to "how did you do it in your project" questions: architecture, microservices, database, messaging, cloud, incidents, team role, Spring Security and JWT.',
+     'kw': r'(?!x)x'},   # filled only from project_answers.txt
     {'slug': 'jvm', 'name': 'JVM, Memory & GC', 'icon': '⚙️', 'desc': 'JVM architecture, class loading, heap/stack/metaspace, garbage collection, performance tuning.',
      'kw': r'\b(jvm|garbage|gc|g1|zgc|heap|stack memory|metaspace|permgen|classloader|class loader|class loading|memory leak|outofmemory|stackoverflow|jit|bytecode|young generation|old generation|eden|survivor|program counter|heap dump|thread dump|profil\w*|memory model|string pool|stack|call stack|stack size|stackoverflowerror)\b'},
     {'slug': 'design-patterns', 'name': 'Design Patterns & SOLID', 'icon': '🧩', 'desc': 'SOLID, GoF patterns, clean design.',

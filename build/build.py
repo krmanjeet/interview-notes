@@ -1060,6 +1060,7 @@ def main():
     questions = add_practice(questions, answers, 'programming_practice.txt', 'pp', 'programming', 'Java 8 Stream API question bank')
     questions = add_practice(questions, answers, 'executor_framework.txt', 'xf', 'executors', 'Executor framework question bank')
     questions = add_practice(questions, answers, 'advanced_questions.txt', 'av', 'advanced', 'Advanced question bank')
+    questions = add_practice(questions, answers, 'project_answers.txt', 'pa', 'project-answers', 'Project interview answers')
     add_animations(questions, answers)
 
     import more_notes
@@ -1080,6 +1081,9 @@ def main():
             src = readers.save_web_image(data, IMG, 'v-' + stem[:8])
             title, topic = VISUALS[stem]
             vis.append({'src': src, 'title': title, 't': topic})
+
+    for name, title in (('executor-workflow', 'Java ExecutorService workflow'), ('executor-pool-types', 'ExecutorService: the five thread pool types')):
+        vis.append({'src': f'img/{name}.jpg', 'title': title, 't': 'executors'})
 
     topic_counts = Counter(q['t'] for q in questions)
     topics = [{'slug': t['slug'], 'name': t['name'], 'icon': t['icon'], 'n': topic_counts.get(t['slug'], 0), 'desc': t['desc']}
