@@ -143,7 +143,8 @@
   var BANKS = {
     programming: ['', 'Strings and characters', 'Numbers', 'Collections and maps', 'Senior-level coding', 'Stream concepts'],
     executors: ['', 'Easy', 'Medium', 'Senior level'],
-    advanced: ['', 'Kafka', 'Microservices', 'Payments', 'Concurrency', 'Concurrent collections']
+    advanced: ['', 'Kafka', 'Microservices', 'Payments', 'Concurrency', 'Concurrent collections'],
+    'project-answers': ['', 'Architecture and patterns', 'Microservices', 'Versioning and deployment', 'Database', 'Messaging', 'Azure and CI/CD', 'Performance and security', 'Role and teamwork', 'Spring Security', 'JWT workflow', 'Token management', 'Roles and permissions', 'Security scenarios']
   };
   function groupHTML(list, GROUPS) {
     return '<div class="toolbar levels swipe" role="group" aria-label="Group">' + GROUPS.map(function (name, g) {

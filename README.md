@@ -114,6 +114,10 @@ The questions are in `build/programming_practice.txt`. After changing them, run 
 
 56 senior-level questions in five groups: Kafka, microservices, payments, concurrency, and concurrent collections. They are in `build/advanced_questions.txt` and hold only what the other topics do not answer yet. `node build/check_practice.js` runs their Java examples.
 
+## Project Interview Answers
+
+135 spoken answers in 13 groups, from architecture to Spring Security, in `build/project_answers.txt`. The site is public, so names, employers, clients and internal figures stay out of this file. The pictures of the question packs are in `build/pictures`.
+
 ## Java editor
 
 Press **Java** in the top bar (or `J`) to write and run Java. The editor floats over the page, half of the screen high: drag its title bar up or down to move it, drag its top or bottom edge to change the height, and double-click the title bar to go back to half. The ◨ button puts it beside the notes instead.

