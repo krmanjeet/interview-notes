@@ -118,11 +118,15 @@ The questions are in `build/programming_practice.txt`. After changing them, run 
 
 135 spoken answers in 13 groups, from architecture to Spring Security, in `build/project_answers.txt`. The site is public, so names, employers, clients and internal figures stay out of this file. The pictures of the question packs are in `build/pictures`.
 
+## Hibernate & Struts
+
+49 questions in five groups: Hibernate concepts, Hibernate scenarios, Struts 1, Struts 2, and migration to Spring Boot. They are in `build/hibernate_struts.txt`, next to the basic questions in the Hibernate and Servlets topics. `node build/check_practice.js` runs the examples that print something.
+
 ## Java editor
 
 Press **Java** in the top bar (or `J`) to write and run Java. The editor floats over the page, half of the screen high: drag its title bar up or down to move it, drag its top or bottom edge to change the height, and double-click the title bar to go back to half. The ◨ button puts it beside the notes instead.
 
-- **Try it** on a Java example copies it into the editor, inside the `main()` of the `Demo` class. Its methods and classes go below `main()`, and its imports on top. An example that already has its own `main()` opens as it is. The button shows only on the 751 examples that compile.
+- **Try it** on a Java example copies it into the editor, inside the `main()` of the `Demo` class. Its methods and classes go below `main()`, and its imports on top. An example that already has its own `main()` opens as it is. The button shows only on the 761 examples that compile.
 - A class and a main method are optional, and the common imports are added for you. Your code starts with a `Demo` class and its `main()`, on Java 8; Java 11, 17, 21 and 25 can be chosen. An example that needs a newer Java selects it by itself.
 - `Ctrl+Enter` runs the code. Put what the program reads from the keyboard in the **Input** tab.
 - Your own code is saved in this browser and stays separate from the examples ("My code" in the list).

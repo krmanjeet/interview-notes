@@ -1,0 +1,937 @@
+# Hibernate and Struts: '@1' Hibernate concepts, '@2' Hibernate scenarios, '@3' Struts 1, '@4' Struts 2, '@5' migration and real projects.
+# Only questions that the other topics do not answer yet.  build/check_practice.js runs the examples that print something.
+
+@1
+? Which Hibernate questions are asked in almost every interview? Give one-line answers.
+| Question | One-line answer |
+| Hibernate vs JPA | JPA is the specification, Hibernate is the implementation |
+| SessionFactory vs Session | One heavy, thread-safe factory per database; one light Session per unit of work, never shared between threads |
+| get() vs load() | get() reads now and returns null if missing; load() gives a proxy and fails later if the row is missing |
+| persist() vs merge() | persist() makes a new object managed; merge() copies a detached object into a managed one and returns that one |
+| Entity states | Transient, managed (persistent), detached, removed |
+| First vs second-level cache | First: per Session, always on. Second: per SessionFactory, optional, needs a provider |
+| LAZY vs EAGER | Load when used, or load at once. To-one is EAGER by default, to-many is LAZY |
+| N+1 problem | One query for the list, then one more for each row. Fix with join fetch, an entity graph or batch fetching |
+| Dirty checking | At flush, Hibernate compares managed objects with their snapshot and writes the changes |
+| flush vs commit | flush sends the SQL; commit ends the transaction and makes it permanent |
+| cascade vs orphanRemoval | Cascade passes an operation to the children; orphanRemoval deletes a child that leaves the collection |
+| Optimistic vs pessimistic lock | @Version finds the conflict at update; pessimistic locks the row with select for update |
+| LazyInitializationException | A lazy field was used after the Session was closed |
+
+> When I get a short question I give the one-line answer first, then one example from my project. The follow-up is nearly always N+1, caching or transactions, so I prepare those three in depth.
+
+? What happens inside Hibernate from `persist()` to the commit?
+1. `persist()` puts the object into the **persistence context** and plans an insert. With `IDENTITY` ids the insert runs at once, because only the database can give the id.
+2. While I work, changes to managed objects are only changes in memory.
+3. At **flush**, dirty checking compares each managed object with its snapshot and plans the updates.
+4. The **action queue** runs the SQL in a fixed order: inserts, updates, collection changes, deletes.
+5. **Commit** ends the database transaction. After that the Session closes and the objects are detached.
+
+A flush happens before the commit, before a query whose tables have waiting changes, and when I call `flush()`.
+
+> The order in step 4 explains a well-known surprise: if I delete a row and insert a new one with the same unique value in one transaction, the insert runs first and breaks the unique constraint. I call `flush()` after the delete, or I update the existing row instead.
+
+? How does dirty checking find a change when I never call update()?
+When Hibernate loads an object, it keeps a **snapshot** of the column values. At flush it compares the object with the snapshot, and writes an UPDATE only when something differs.
+
+```java
+class Account { long id; String owner; int balance; Account(long id, String o, int b) { this.id = id; owner = o; balance = b; } }
+
+class MiniSession {
+    private final Map<Account, Object[]> snapshots = new LinkedHashMap<>();
+    Account load(long id, String owner, int balance) {
+        Account a = new Account(id, owner, balance);
+        snapshots.put(a, new Object[]{owner, balance});
+        return a;
+    }
+    List<String> flush() {
+        List<String> sql = new ArrayList<>();
+        snapshots.forEach((a, old) -> {
+            if (!Arrays.equals(old, new Object[]{a.owner, a.balance})) sql.add("update account set ... where id=" + a.id);
+        });
+        return sql;
+    }
+}
+
+MiniSession session = new MiniSession();
+Account first = session.load(1, "Asha", 100);
+Account second = session.load(2, "Ravi", 200);
+first.balance = 150;                      // no update() call
+
+System.out.println(session.flush());      // [update account set ... where id=1]
+```
+
+**Cost:** every managed object is compared at every flush. With thousands of loaded objects this is slow, so for reading I use a read-only transaction or a DTO query.
+
+> By default the UPDATE contains all columns, even if one changed. `@DynamicUpdate` writes only the changed ones, which helps with very wide tables.
+
+? Which id generation strategy should I choose: IDENTITY, SEQUENCE, TABLE or UUID?
+| Strategy | How | Good | Bad |
+| IDENTITY | Auto-increment column | Simple, common with MySQL | Hibernate must insert at once, so JDBC insert batching is off |
+| SEQUENCE | Database sequence | Ids are known before the insert, so batching works | Needs a database with sequences |
+| TABLE | A table with a counter | Works everywhere | Slow, because it locks a row; avoid it |
+| UUID | Made in Java | No database call, good across services | Large index, and random values spread the inserts |
+
+```java
+@Id
+@GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "order_seq")
+@SequenceGenerator(name = "order_seq", sequenceName = "order_seq", allocationSize = 50)
+private Long id;
+```
+
+> On Oracle or PostgreSQL I choose SEQUENCE with an allocationSize of 50: one call to the sequence gives 50 ids. The sequence in the database must then also be created with `INCREMENT BY 50`, or the ids clash.
+
+? How should I write equals() and hashCode() for an entity?
+The id is null before the insert and set after it. If `hashCode()` uses the id, the object moves to another bucket and a HashSet cannot find it again.
+
+```java
+class BadOrder {
+    Long id;
+    @Override public boolean equals(Object o) { return o instanceof BadOrder && Objects.equals(id, ((BadOrder) o).id); }
+    @Override public int hashCode() { return Objects.hash(id); }
+}
+class GoodOrder {
+    Long id;
+    @Override public boolean equals(Object o) { return this == o || (o instanceof GoodOrder && id != null && id.equals(((GoodOrder) o).id)); }
+    @Override public int hashCode() { return GoodOrder.class.hashCode(); }
+}
+
+BadOrder bad = new BadOrder();
+Set<BadOrder> badSet = new HashSet<>(Collections.singleton(bad));
+bad.id = 42L;                                                 // what the insert does
+System.out.println("id in hashCode: " + badSet.contains(bad));        // id in hashCode: false
+
+GoodOrder good = new GoodOrder();
+Set<GoodOrder> goodSet = new HashSet<>(Collections.singleton(good));
+good.id = 42L;
+System.out.println("constant hashCode: " + goodSet.contains(good));   // constant hashCode: true
+```
+
+**Rules**
+
+- With a natural key that never changes, such as an ISBN, use that key.
+- Otherwise compare the id and return a constant hash code.
+- Use `instanceof`, not `getClass()`, because the other object can be a proxy.
+- Do not use Lombok `@Data` on an entity: it puts all fields in, also the lazy ones.
+
+? What are the inheritance strategies in Hibernate, and which one do I choose?
+| Strategy | Tables | Reading the parent type | Weak point |
+| SINGLE_TABLE (default) | One table with a type column | Fast, no join | Columns of the subclasses must allow null |
+| JOINED | One for the parent and one for each child | Needs joins | Slower with many levels |
+| TABLE_PER_CLASS | One full table for each concrete class | Needs UNION | Slow queries on the parent type |
+| @MappedSuperclass | No table for the parent | Not possible, it is not an entity | Only shares fields |
+
+```java
+@Entity
+@Inheritance(strategy = InheritanceType.SINGLE_TABLE)
+@DiscriminatorColumn(name = "payment_type")
+public abstract class Payment { @Id @GeneratedValue private Long id; private BigDecimal amount; }
+
+@Entity
+@DiscriminatorValue("CARD")
+public class CardPayment extends Payment { private String lastFour; }
+```
+
+> I start with SINGLE_TABLE because it is fastest. I choose JOINED when the subclasses have many own columns that must be NOT NULL. For fields such as createdAt that every table has, I use @MappedSuperclass.
+
+? What is the owning side of a relationship, and why is my foreign key null?
+The **owning side** is the one with the foreign key, usually the `@ManyToOne` side. Hibernate looks only at this side when it writes the foreign key. The side with `mappedBy` is just a mirror for reading.
+
+```java
+@Entity
+public class Order {
+    @OneToMany(mappedBy = "order", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<OrderLine> lines = new ArrayList<>();
+
+    public void addLine(OrderLine line) {
+        lines.add(line);
+        line.setOrder(this);      // without this line the foreign key stays null
+    }
+}
+
+@Entity
+public class OrderLine {
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id")
+    private Order order;
+}
+```
+
+> The usual mistake is to add the line to the list only. The row is saved, but order_id is null. So I give the parent an add and a remove method that set both sides, and nobody changes the list directly.
+
+? What is the difference between the query cache and the second-level cache?
+| Point | Second-level cache | Query cache |
+| Keeps | Entity data by id | The **ids** that a query returned, by SQL and parameters |
+| Helps with | find by id, loading a to-one relation | The same query with the same parameters |
+| Is cleared | When that entity changes | When **any** row of a table in the query changes |
+| Turn on | A provider and `@Cacheable` or `@Cache` | `hibernate.cache.use_query_cache=true` and a cacheable query |
+
+**The trap:** the query cache keeps only ids for entities. If the entities are not in the second-level cache too, Hibernate loads them one by one, which is an N+1 problem made by the cache.
+
+> I use these caches for data that is read often and changes rarely, such as countries or product types. With several servers the cache must be shared or have a short lifetime, and updates made outside Hibernate are not seen.
+
+? What is the difference between Session and StatelessSession?
+| Point | Session | StatelessSession |
+| First-level cache | Yes | No |
+| Dirty checking | Yes | No, I call `update()` myself |
+| Cascade and lazy collections | Yes | No cascade |
+| Memory in a big job | Grows until `clear()` | Stays flat |
+| Use | Normal business code | Import, export, nightly batch |
+
+```java
+try (StatelessSession session = sessionFactory.openStatelessSession()) {
+    Transaction tx = session.beginTransaction();
+    for (Row row : rows) session.insert(toEntity(row));
+    tx.commit();
+}
+```
+
+> For a normal request I need the persistence context. For a million rows it only costs memory, so I take a StatelessSession, or plain JDBC batches.
+
+? Why are @OneToOne relations loaded eagerly even when I write LAZY?
+For the side **without** the foreign key, Hibernate must know if the field is null or a proxy. It can only find out by asking the database, so it loads the row at once.
+
+**What works**
+
+- Put `LAZY` on the side that owns the foreign key: there the null check is free.
+- Use a shared primary key with `@MapsId`, and leave out the field on the parent side.
+- Turn on bytecode enhancement in the build, so that the field itself can be lazy.
+- Read a DTO with exactly the columns that are needed.
+
+```java
+@Entity
+public class UserProfile {
+    @Id private Long id;
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @MapsId                        // the profile uses the id of the user
+    private User user;
+}
+```
+
+> I saw it as one extra query for each user in a list. The mapping said LAZY, but the SQL log showed the truth, so I always check the log and not only the annotation.
+
+? What changed in Hibernate 6 and 7 that an interviewer may ask about?
+| Version | Important change |
+| Hibernate 5 | `javax.persistence`, used by Spring Boot 2 |
+| Hibernate 6 | `jakarta.persistence`, the old `Session.createCriteria()` is gone, reads columns by position, used by Spring Boot 3 |
+| Hibernate 7 | Needs Java 17 and Jakarta Persistence 3.2; `save()`, `update()`, `saveOrUpdate()`, `load()` and `delete()` of Session are removed |
+
+| Old method | Use now |
+| `save()` | `persist()` |
+| `update()`, `saveOrUpdate()` | `merge()` |
+| `load()` | `getReference()` |
+| `get()` | `find()`; get() still works but is deprecated in 7 |
+| `delete()` | `remove()` |
+
+> Interviewers still ask get() vs load() and save() vs persist(). I explain the old methods, and then add that Hibernate 7 removed most of them in favour of the JPA names. That shows I know both the old projects and the new ones.
+
+@2
+? Scenario: A page that lists 100 orders sends 101 SQL queries. How do you find and fix it?
+This is the N+1 problem: one query for the orders, then one for the customer of each order.
+
+```java
+class Db {
+    int queries = 0;
+    List<Integer> orders() { queries++; return IntStream.rangeClosed(1, 100).boxed().collect(Collectors.toList()); }
+    String customerOf(int order) { queries++; return "customer-" + order; }
+    Map<Integer, String> ordersWithCustomers() { queries++; return IntStream.rangeClosed(1, 100).boxed().collect(Collectors.toMap(o -> o, o -> "customer-" + o)); }
+}
+
+Db lazy = new Db();
+for (int order : lazy.orders()) lazy.customerOf(order);
+System.out.println("lazy loop: " + lazy.queries);        // lazy loop: 101
+
+Db joined = new Db();
+joined.ordersWithCustomers();
+System.out.println("join fetch: " + joined.queries);     // join fetch: 1
+```
+
+**Find it:** turn on the SQL log in a test, or Hibernate statistics, and count the queries of one request.
+
+**Fix it**
+
+| Fix | When |
+| `join fetch` in JPQL | I need the relation in this one query |
+| `@EntityGraph` | The same, with a Spring Data method |
+| `hibernate.default_batch_fetch_size=50` | A safety net for the whole project: 100 customers in 2 queries |
+| DTO query | A list page that shows only a few columns |
+
+> EAGER is not a fix. It moves the extra queries to every other place that loads an order. I also add a test that checks the number of queries, so the problem cannot come back.
+
+? Scenario: Join fetch together with paging is very slow, and the log says that paging is applied in memory. Why?
+With `join fetch` on a collection, one order gives several rows. The database cannot limit the number of *orders*, only of rows. So Hibernate reads **all** rows and cuts the page in Java. The warning is "firstResult/maxResults specified with collection fetch; applying in memory".
+
+**Solution: two queries**
+
+```java
+@Query("select o.id from Order o where o.status = :status order by o.createdAt desc, o.id")
+Page<Long> findIds(@Param("status") Status status, Pageable page);
+
+@Query("select distinct o from Order o left join fetch o.lines where o.id in :ids order by o.createdAt desc, o.id")
+List<Order> findWithLines(@Param("ids") List<Long> ids);
+```
+
+- The first query pages over ids, and the database does the limit.
+- The second loads those 20 orders with their lines.
+- A simpler way is to page over the orders normally and let batch fetching load the lines.
+
+> Join fetch on a to-one relation is safe with paging, because it does not add rows. Only collections are the problem. I set `hibernate.query.fail_on_pagination_over_collection_fetch=true`, so it fails in the test and not in production.
+
+? Scenario: The application throws MultipleBagFetchException at start or in a query. What do you do?
+It means that two collections of type `List` are fetched in one query. A List without an order column is a **bag**. With two of them Hibernate cannot tell real duplicates from those made by the join.
+
+| Idea | Good? |
+| Change both to `Set` | The error goes away, but 50 lines × 20 comments still give 1,000 rows for one order |
+| Two queries, one for each collection | Yes. In the same Session the second query completes the same objects |
+| Batch fetching | Yes, the least work |
+
+> Changing List to Set is the answer that many people give, and it hides a cartesian product. I load one collection with join fetch and the other with a second query in the same transaction.
+
+? Scenario: Two users edit the same record and one change is lost. How do you prevent it?
+This is a **lost update**: both read the old value, and the last save wins. A `@Version` column turns it into an error.
+
+```java
+class Row { int price = 100; int version = 0; }
+
+class Table {
+    final Row row = new Row();
+    int update(int newPrice, int readVersion) {      // update ... set version = version + 1 where id = ? and version = ?
+        if (row.version != readVersion) return 0;
+        row.price = newPrice;
+        row.version++;
+        return 1;
+    }
+}
+
+Table table = new Table();
+int seenByAnna = table.row.version, seenByBen = table.row.version;
+
+System.out.println("Anna: rows changed " + table.update(120, seenByAnna));   // Anna: rows changed 1
+System.out.println("Ben: rows changed " + table.update(90, seenByBen));      // Ben: rows changed 0
+System.out.println("price " + table.row.price);                              // price 120
+```
+
+When 0 rows change, Hibernate throws `OptimisticLockException` (in Spring `ObjectOptimisticLockingFailureException`). I return **409 Conflict** and ask the user to load the record again.
+
+> The version must travel to the browser and back. If the service loads the entity again and copies the form into it without comparing the version, the check is always passed and the change is still lost.
+
+? Scenario: After an update from the screen, some columns became null. What went wrong?
+The screen sent only some fields. The code made a new object from them and called `merge()` or `save()`. Merge copies **all** fields, so the missing ones overwrite the good values with null.
+
+```java
+// wrong: everything that the request does not have becomes null
+Customer customer = mapper.toEntity(request);
+customer.setId(id);
+repository.save(customer);
+
+// right: load, change only what is allowed, and let dirty checking write it
+@Transactional
+public void changeAddress(Long id, AddressRequest request) {
+    Customer customer = repository.findById(id).orElseThrow(NotFoundException::new);
+    customer.setCity(request.getCity());
+    customer.setStreet(request.getStreet());
+}
+```
+
+> The second way is also safer. A request that is bound directly to an entity lets a caller change fields such as role or balance. That is called mass assignment.
+
+? Scenario: A nightly import of 500,000 rows gets slower and slower and then runs out of memory. How do you fix it?
+Every saved object stays in the first-level cache, and each flush checks all of them again.
+
+```properties
+spring.jpa.properties.hibernate.jdbc.batch_size=50
+spring.jpa.properties.hibernate.order_inserts=true
+spring.jpa.properties.hibernate.order_updates=true
+```
+
+```java
+for (int i = 0; i < rows.size(); i++) {
+    entityManager.persist(toEntity(rows.get(i)));
+    if ((i + 1) % 50 == 0) {
+        entityManager.flush();     // send the batch
+        entityManager.clear();     // forget the objects
+    }
+}
+```
+
+- Use `SEQUENCE` ids. With `IDENTITY` Hibernate does not batch inserts.
+- Read the source as a stream or in pages, not as one list.
+- Commit in parts and save the position, so that a restart does not begin at zero.
+- For very large loads, JDBC batches or the bulk loader of the database are faster.
+
+> The memory problem needs clear(), and the speed problem needs batching. One without the other solves only half.
+
+? Scenario: A bulk update with @Modifying ran, but the next find still returns the old value. Why?
+A JPQL `update` goes directly to the database. It does not pass through the persistence context, so the object that is already loaded keeps its old value.
+
+```java
+@Modifying(flushAutomatically = true, clearAutomatically = true)
+@Query("update Product p set p.price = p.price * 1.1 where p.category = :category")
+int raisePrices(@Param("category") String category);
+```
+
+- `flushAutomatically` writes waiting changes first.
+- `clearAutomatically` empties the context, so the next find reads the new value.
+
+> Bulk statements also skip `@PreUpdate`, cascades and the `@Version` column. If the versions must go up, I use `update versioned` in HQL or add the column to the statement.
+
+? Scenario: `@Transactional` is on the method, but the data is not rolled back after an error. What do you check?
+| Cause | Fix |
+| The exception is **checked** | Spring rolls back only for RuntimeException and Error. Set `rollbackFor = Exception.class` |
+| The exception was caught inside the method | Throw it again, or call `setRollbackOnly()` |
+| The method was called from the same class | The call does not go through the proxy. Move the method to another bean |
+| The method is private or the class is not a bean | Make it public in a Spring bean |
+| Wrong transaction manager | Name the right one, in projects with two databases |
+| The table does not support transactions | For example MyISAM in MySQL |
+
+> I first turn on the log of `org.springframework.transaction`. If no line says that a transaction was created, it is a proxy problem. If it was created and committed, it is the exception type.
+
+? Scenario: Lazy fields work in the controller, but the database pool is empty under load. What is the connection?
+Spring Boot keeps the Session open until the response is written: **open session in view**, on by default. Lazy fields then load even in the JSON conversion. But a connection can stay in use during slow work outside the transaction, such as a remote call or the writing of a big response.
+
+```properties
+spring.jpa.open-in-view=false
+```
+
+After this change the hidden lazy loads fail with `LazyInitializationException`. That is good, because now I can see them:
+
+1. Load what the page needs in the service, with join fetch or an entity graph.
+2. Map it to a DTO inside the transaction.
+3. Return the DTO, never the entity.
+
+> I turn it off at the start of a new project. In an old project I first list the pages that depend on it, fix them one by one, and then turn it off.
+
+? Scenario: NonUniqueObjectException or "detached entity passed to persist". What do they mean?
+| Error | Meaning | Fix |
+| NonUniqueObjectException | The Session already holds another object with the same id, and I tried to attach a second one | Use `merge()`, or change the object that is already loaded |
+| detached entity passed to persist | `persist()` got an object that already has an id | Use `merge()` for existing rows, and do not set generated ids by hand |
+| object references an unsaved transient instance | The saved object points to a new object that is not saved | Save it first, or add `cascade = PERSIST` |
+| StaleObjectStateException | The row was changed or deleted by somebody else | Load again and retry, or tell the user |
+
+> All four are about entity states. I ask two questions: is this object new or existing, and is it managed or detached? Then the right method is clear.
+
+@3
+? Which Struts questions are asked in almost every interview? Give one-line answers.
+| Question | One-line answer |
+| What is Struts? | A Java web framework that follows MVC with one front controller |
+| Controller in Struts 1 and 2 | `ActionServlet` in Struts 1, `StrutsPrepareAndExecuteFilter` in Struts 2 |
+| Configuration file | `struts-config.xml` in Struts 1, `struts.xml` in Struts 2 |
+| Where is the form data? | In an ActionForm in Struts 1, in the action itself in Struts 2 |
+| Is an action thread-safe? | Struts 1: no, one instance for all requests. Struts 2: a new instance for each request |
+| ActionForward vs result | The next page: an object in Struts 1, a String name in Struts 2 |
+| Validation | `validate()` or XML rules, in both |
+| Interceptor | Struts 2 code that runs before and after the action |
+| ValueStack and OGNL | Struts 2: where the data is, and the language that reads it |
+| Double submit | A token: `saveToken()` in Struts 1, the token interceptor in Struts 2 |
+| Is Struts still used? | Mostly in older applications. Struts 1 has had no support since 2013, and Struts 2 is still developed |
+
+> Many large companies still run Struts applications, so the real question is often: can you maintain it, and can you move it to Spring Boot step by step?
+
+? What is the full request flow in Struts 1?
+1. The browser calls `/login.do`. `web.xml` sends `*.do` to the **ActionServlet**.
+2. The servlet hands over to the **RequestProcessor**, which finds the **ActionMapping** for the path in `struts-config.xml`.
+3. It creates the **ActionForm** or takes it from the scope, calls `reset()`, and copies the request parameters into it.
+4. If `validate="true"`, it calls `validate()`. With errors it goes back to the `input` page.
+5. It gets the one **Action** instance and calls `execute()`.
+6. The action calls the service and returns an **ActionForward**.
+7. The servlet forwards or redirects to the JSP, and the tags read the form and the messages.
+
+```xml
+<form-beans>
+  <form-bean name="loginForm" type="app.LoginForm"/>
+</form-beans>
+<action-mappings>
+  <action path="/login" type="app.LoginAction" name="loginForm" scope="request" validate="true" input="/login.jsp">
+    <forward name="success" path="/home.do" redirect="true"/>
+    <forward name="failure" path="/login.jsp"/>
+  </action>
+</action-mappings>
+```
+
+> The order that interviewers check is reset, populate, validate, execute.
+
+? Is a Struts 1 Action thread-safe? What goes wrong with an instance variable?
+No. Struts 1 creates **one** object of each Action class and uses it for all requests. An instance variable is shared by all users.
+
+```java
+class TransferAction {
+    private String user;                                   // wrong: shared by all requests
+    void start(String name) { user = name; }
+    String finish() { return "transfer for " + user; }
+    String execute(String name) { String local = name; return "transfer for " + local; }   // right: local variable
+}
+
+TransferAction action = new TransferAction();      // the only instance
+action.start("asha");                              // request 1 begins
+action.start("ravi");                              // request 2 comes in between
+System.out.println(action.finish());               // transfer for ravi
+System.out.println(action.execute("asha"));        // transfer for asha
+```
+
+Asha's request works with Ravi's name. In a real system one user sees the data of another.
+
+**Rules**
+
+- Keep request data in local variables, in the form or in the request.
+- Fields may hold only things without state, such as a service.
+- Do not make `execute()` synchronized: then all users wait for each other.
+
+> This bug appears only under load and never on the developer's machine. In a code review of a Struts 1 project, fields in Action classes are the first thing I look for.
+
+? Why does ActionForm have a reset() method, and what is the checkbox problem?
+A browser sends **nothing** for a checkbox that is not ticked. If the form is in session scope, the old value `true` stays, and the user can never untick it. Struts calls `reset()` before it copies the parameters, so there I set the checkbox to false.
+
+```java
+class SettingsForm {
+    boolean newsletter;
+    void reset() { newsletter = false; }
+    void populate(Map<String, String> params) { if (params.containsKey("newsletter")) newsletter = true; }
+}
+
+Map<String, String> ticked = Collections.singletonMap("newsletter", "on"), unticked = Collections.emptyMap();
+
+SettingsForm withoutReset = new SettingsForm();
+withoutReset.populate(ticked);
+withoutReset.populate(unticked);
+System.out.println("without reset: " + withoutReset.newsletter);   // without reset: true
+
+SettingsForm withReset = new SettingsForm();
+withReset.populate(ticked);
+withReset.reset();
+withReset.populate(unticked);
+System.out.println("with reset: " + withReset.newsletter);         // with reset: false
+```
+
+> reset() is not for clearing the whole form on every request. In a wizard with several pages it would delete the values of the earlier pages, so there I reset only the checkboxes of the current page.
+
+? How do you stop a double form submit in Struts 1?
+With the **synchronizer token**. The action that shows the form calls `saveToken(request)`. The `<html:form>` tag writes the token as a hidden field. The action that saves checks it once.
+
+```java
+class TokenStore {
+    private String token;
+    String save() { token = UUID.randomUUID().toString(); return token; }
+    synchronized boolean isValid(String sent, boolean reset) {
+        boolean ok = token != null && token.equals(sent);
+        if (reset) token = null;
+        return ok;
+    }
+}
+
+TokenStore session = new TokenStore();
+String hidden = session.save();
+System.out.println("first click: " + session.isValid(hidden, true));    // first click: true
+System.out.println("second click: " + session.isValid(hidden, true));   // second click: false
+```
+
+In the real action:
+
+```java
+if (!isTokenValid(request, true)) {      // true: use the token up
+    return mapping.findForward("alreadySent");
+}
+paymentService.pay(form);
+return mapping.findForward("done");      // redirect="true"
+```
+
+> I combine it with a redirect after the POST, so that a page refresh does not send the form again. For payments I also want a unique key in the database, because the token protects only one browser session.
+
+? What are the ready-made Action classes in Struts 1?
+| Class | What it does |
+| DispatchAction | One class with several methods; a request parameter names the method |
+| LookupDispatchAction | The same, but it finds the method by the text of the button, good with several languages |
+| MappingDispatchAction | The method name is in the `parameter` attribute of each mapping |
+| ForwardAction | Goes to a JSP without own code, but still through the controller |
+| IncludeAction | Includes the output of a servlet or JSP |
+| SwitchAction | Changes to another module |
+| DownloadAction | Sends a file to the browser |
+
+> With DispatchAction the caller chooses the method name. So each public method needs its own permission check, because a user can simply change the parameter in the URL. MappingDispatchAction is safer, since the name is in the configuration.
+
+? How do you handle errors in one place in Struts 1?
+With **global exceptions** in `struts-config.xml`. The action then only throws.
+
+```xml
+<global-exceptions>
+  <exception type="app.BusinessException" key="error.business" path="/error.jsp"/>
+  <exception type="java.lang.Exception" key="error.system" path="/error.jsp" handler="app.LoggingExceptionHandler"/>
+</global-exceptions>
+```
+
+- An `<exception>` inside one `<action>` wins over the global one.
+- The own handler extends `ExceptionHandler`; there I write the log and a request id.
+- Errors outside the actions, such as in a JSP or a filter, need `<error-page>` in `web.xml`.
+
+> It is the same idea as @ControllerAdvice in Spring, which makes it easy to explain and also easy to migrate.
+
+? How was Struts 1 connected with Spring and Hibernate in older projects?
+| Layer | Job |
+| JSP with Struts tags | Shows the page |
+| Struts Action | Reads the form, calls the service, chooses the next page |
+| Spring service | Business rules and `@Transactional` |
+| DAO with Hibernate | Reads and writes entities through the SessionFactory |
+
+**Two ways to get the Spring bean into the action**
+
+- `DelegatingActionProxy` in `struts-config.xml`: Spring creates the action and injects the service.
+- `ActionSupport` of Spring: the action extends it and calls `getWebApplicationContext().getBean(...)`.
+
+```xml
+<action path="/orders" type="org.springframework.web.struts.DelegatingActionProxy" name="orderForm"/>
+<!-- in the Spring file: the bean name is the path -->
+<bean name="/orders" class="app.OrdersAction"><property name="orderService" ref="orderService"/></bean>
+```
+
+> The Struts 1 support classes were removed in Spring 4. So such an application is stuck on Spring 3 until the web layer changes. That is often the real reason for the migration.
+
+@4
+? What are the main differences between Struts 1 and Struts 2?
+| Point | Struts 1 | Struts 2 |
+| Entry point | ActionServlet | StrutsPrepareAndExecuteFilter |
+| Action | Must extend the `Action` class | A simple class; `ActionSupport` is optional |
+| Instances | One for all requests, not thread-safe | A new one for each request |
+| Form data | Separate ActionForm | Fields of the action, or ModelDriven |
+| Shared work | Own RequestProcessor | Interceptors |
+| Reading in the JSP | Struts tags, JSTL | OGNL and the ValueStack |
+| Test | Needs servlet objects | A normal unit test |
+| Type conversion | Mostly Strings in the form | Automatic |
+| Support | Ended in 2013 | Still developed |
+
+> Struts 2 is not a new version of the Struts 1 code. It came from another framework, WebWork. So moving from 1 to 2 is a rewrite of the web layer, about as much work as moving to Spring MVC.
+
+? What is the full request flow in Struts 2?
+1. The request reaches **StrutsPrepareAndExecuteFilter**.
+2. The **ActionMapper** checks if the URL belongs to an action.
+3. The filter creates an **ActionProxy**, which reads `struts.xml`, and an **ActionInvocation**.
+4. The invocation runs the **interceptors** in order: exception, i18n, prepare, file upload, params, conversion errors, validation, workflow.
+5. It calls the **action** method, usually `execute()`.
+6. The returned String picks the **result**, for example a JSP.
+7. The JSP reads the data from the **ValueStack**. Then the interceptors finish in reverse order.
+
+```xml
+<package name="shop" namespace="/orders" extends="struts-default">
+  <action name="save" class="app.SaveOrderAction">
+    <result name="success" type="redirectAction">list</result>
+    <result name="input">/WEB-INF/jsp/order-form.jsp</result>
+  </action>
+</package>
+```
+
+> The important picture is the onion: interceptors go in, the action is in the middle, the result is written, and the interceptors come out in the opposite order.
+
+? What is an interceptor in Struts 2, and how do you write your own?
+It is code that runs around the action, for work that many actions share: login check, logging, timing, validation. The example shows how the chain works.
+
+```java
+interface Interceptor { String intercept(Invocation next); }
+
+class Invocation {
+    private final Iterator<Interceptor> chain; private final Supplier<String> action;
+    Invocation(List<Interceptor> list, Supplier<String> action) { chain = list.iterator(); this.action = action; }
+    String invoke() { return chain.hasNext() ? chain.next().intercept(this) : action.get(); }
+}
+
+List<String> log = new ArrayList<>();
+Interceptor timer = next -> { log.add("timer in"); String r = next.invoke(); log.add("timer out"); return r; };
+Interceptor guest = next -> { log.add("no user"); return "login"; };      // does not call invoke()
+Interceptor user = next -> { log.add("user ok"); return next.invoke(); };
+Supplier<String> action = () -> { log.add("action"); return "success"; };
+
+System.out.println(new Invocation(Arrays.asList(timer, user), action).invoke() + " " + log);    // success [timer in, user ok, action, timer out]
+log.clear();
+System.out.println(new Invocation(Arrays.asList(timer, guest), action).invoke() + " " + log);   // login [timer in, no user, timer out]
+```
+
+In a real project:
+
+```java
+public class LoginInterceptor extends AbstractInterceptor {
+    @Override
+    public String intercept(ActionInvocation invocation) throws Exception {
+        Object user = invocation.getInvocationContext().getSession().get("user");
+        return user == null ? "login" : invocation.invoke();
+    }
+}
+```
+
+> Two mistakes are common. An interceptor is a single object for all requests, so it must not keep request data in fields. And if I add my own to an action without also naming `defaultStack`, the default ones are gone and parameters are no longer set.
+
+? What is the difference between an interceptor and a servlet filter?
+| Point | Servlet filter | Struts 2 interceptor |
+| Belongs to | The servlet container | Struts |
+| Runs for | Any URL, also images and other servlets | Only Struts actions |
+| Knows the action | No | Yes, also its fields and the result |
+| Set up in | `web.xml` or `@WebFilter` | `struts.xml` |
+| Good for | Encoding, CORS, security, compression | Login check with a named result, validation, audit |
+
+> Spring has the same pair: a filter and a HandlerInterceptor. Real security belongs in the filter, because then it also protects everything that is not an action.
+
+? What are the ValueStack and OGNL?
+The **ValueStack** is a stack of objects for one request. The action is on top, or the model with ModelDriven. **OGNL** is the expression language that reads it. For a name such as `city`, Struts looks from the top down and takes the first object that has it.
+
+```java
+Deque<Map<String, Object>> stack = new ArrayDeque<>();
+Map<String, Object> actionData = new HashMap<>(), rowData = new HashMap<>();
+actionData.put("city", "Pune"); actionData.put("total", 3);
+rowData.put("city", "Delhi");
+Function<String, Object> find = name -> stack.stream().filter(m -> m.containsKey(name)).map(m -> m.get(name)).findFirst().orElse(null);
+
+stack.push(actionData);
+System.out.println(find.apply("city"));                              // Pune
+stack.push(rowData);                                                 // what <s:iterator> does for each row
+System.out.println(find.apply("city") + " " + find.apply("total"));  // Delhi 3
+```
+
+| In the JSP | Reads |
+| `<s:property value="city"/>` | The ValueStack, from the top |
+| `<s:property value="#session.user"/>` | The session; `#` means outside the stack |
+| `<s:property value="%{total + 1}"/>` | `%{}` forces OGNL where a tag expects text |
+
+> OGNL can call methods, so it is powerful and dangerous. Most of the famous Struts security holes were ways to make the server evaluate OGNL that came from the user.
+
+? What is the difference between ModelDriven and action properties?
+| Point | Properties of the action | ModelDriven |
+| Field name in the JSP | `customer.name` or `name` | `name` |
+| Code | Getter and setter for each field | `getModel()` returns the object |
+| Good for | A few fields | A big form for one object |
+
+```java
+public class CustomerAction extends ActionSupport implements ModelDriven<CustomerForm> {
+    private final CustomerForm form = new CustomerForm();
+    @Override public CustomerForm getModel() { return form; }
+    @Override public String execute() { service.save(form); return SUCCESS; }
+}
+```
+
+> I return a form object and not the Hibernate entity. Otherwise a request can set every property of the entity, also ones that are not on the page, such as `admin`.
+
+? Which result types does Struts 2 have, and when do you use them?
+| Type | Does | Use |
+| dispatcher (default) | Forward to a JSP | Show a page |
+| redirect | Sends the browser to a URL | Another site or a plain URL |
+| redirectAction | Redirect to an action | After a successful save |
+| chain | Runs another action in the same request | Avoid it, it makes the flow hard to follow |
+| stream | Sends bytes | File download |
+| json (plugin) | Writes the action as JSON | Ajax calls |
+| tiles (plugin) | Shows a Tiles layout | Pages with a common frame |
+
+> After every POST that changes data I use redirectAction. The user can then refresh the page without sending the form again. This is called post, redirect, get.
+
+? How does validation work in Struts 2?
+**Two ways**
+
+1. In Java: override `validate()` and call `addFieldError()`.
+2. In XML: a file named `SaveOrderAction-validation.xml` next to the class.
+
+```java
+public class SaveOrderAction extends ActionSupport {
+    private int quantity;
+    @Override public void validate() {
+        if (quantity < 1) addFieldError("quantity", getText("error.quantity"));
+    }
+    @Override public String execute() { return SUCCESS; }
+    @StrutsParameter public void setQuantity(int quantity) { this.quantity = quantity; }
+}
+```
+
+**The flow:** the validation interceptor collects the errors. The **workflow** interceptor then sees them, does not call `execute()`, and returns `input`. So every action with a form needs a result named `input`.
+
+- `validateSave()` runs only for the method `save()`.
+- `@SkipValidation` leaves it out, for example for the method that shows the empty form.
+
+> If execute() is never called and nobody knows why, it is nearly always a hidden field error, often a type conversion that failed. I put `<s:fielderror/>` on the page to see it.
+
+? Scenario: Struts 2 says "No result defined for action ... and result input". What is wrong?
+An interceptor found an error and returned `input`, but the action has no result with this name.
+
+1. Print the errors with `<s:fielderror/>` and `<s:actionerror/>`, or log `getFieldErrors()`.
+2. Look for a **conversion error**: text such as "abc" or an empty string for an `int` field.
+3. Look for a failed upload that was too large, because it also adds an error.
+4. Add the `input` result, so the user sees the form again with the message.
+
+| Similar message | Usual reason |
+| There is no Action mapped for namespace / and action name x | Wrong namespace or name, or `struts.xml` is not in the classpath |
+| result 'login' not found | An own interceptor returns a name that needs a global result |
+
+> The message talks about a missing result, but the real problem is the error behind it. If I only add the result, the page comes back without any explanation.
+
+? How do Struts 2 actions get Spring beans, and why must the scope be prototype?
+Add `struts2-spring-plugin`. Struts then lets Spring fill the action's setters **by name**, or `class` in `struts.xml` can be the name of a Spring bean.
+
+```java
+@Component("orderAction")
+@Scope("prototype")
+public class OrderAction extends ActionSupport {
+    private final OrderService orderService;
+    private Long orderId;                         // data of one request
+    public OrderAction(OrderService orderService) { this.orderService = orderService; }
+}
+```
+
+A Struts 2 action holds the data of one request in its fields. If Spring makes it a singleton, which is the default, all users share these fields.
+
+> This is a nice trap question: Struts 2 actions are thread-safe because each request gets a new one, but a Spring bean without the prototype scope takes that away again.
+
+? What were the big Struts security problems, and what do you do to be safe?
+| Problem | What happened |
+| CVE-2017-5638 (S2-045) | A wrong Content-Type header in an upload was evaluated as OGNL, so attackers could run commands. It was used in the Equifax breach |
+| CVE-2024-53677 (S2-067) | The old file upload allowed a path outside the folder, up to running own code. Fixed in 6.4.0, but only with the **new** upload interceptor |
+| CVE-2014-0114 (Struts 1) | A parameter such as `class.classLoader` changed the server through the form |
+
+**What I do**
+
+1. Use a supported version. Struts 1, 2.3 and 2.5 get no more fixes.
+2. Watch the libraries with a scanner in the build, such as OWASP Dependency-Check.
+3. After an upgrade, move uploads to the Action File Upload Interceptor. The new version alone is not enough.
+4. Mark allowed inputs with `@StrutsParameter`. Struts 7 asks for it.
+5. Keep `struts.devMode=false` in production, and leave dynamic method invocation off.
+6. Never put user input into an OGNL expression, such as `%{param}` in a tag attribute.
+
+> The lesson of Equifax is not only about Struts. The fix was available before the attack, but it was not installed. So I speak about patching and about a list of used libraries, not only about code.
+
+? How do you upload a file safely in Struts 2?
+From 6.4.0 the action implements `UploadedFilesAware`, and the interceptor `actionFileUpload` gives it the files.
+
+```java
+public class PhotoAction extends ActionSupport implements UploadedFilesAware {
+    private UploadedFile photo;
+    @Override public void withUploadedFiles(List<UploadedFile> files) { photo = files.isEmpty() ? null : files.get(0); }
+
+    @Override public String execute() throws IOException {
+        if (photo == null) return INPUT;
+        Path target = uploadFolder.resolve(UUID.randomUUID() + ".jpg");      // never the name from the user
+        Files.copy(Paths.get(photo.getAbsolutePath()), target);
+        return SUCCESS;
+    }
+}
+```
+
+```xml
+<interceptor-ref name="defaultStack">
+  <param name="actionFileUpload.allowedTypes">image/jpeg</param>
+  <param name="actionFileUpload.maximumSize">2097152</param>
+</interceptor-ref>
+```
+
+- Save outside the web folder, so nobody can run the file.
+- Check the content too, because the browser sends the type and can lie.
+- `struts.multipart.maxSize` limits the whole request.
+
+> The old way, a `File` field with the setters for name and type, is what CVE-2024-53677 attacked. It was removed in Struts 7.
+
+@5
+? Scenario: You must move a large Struts 1 application to Spring Boot without stopping the business. What is your plan?
+I do not rewrite everything at once. I use the **strangler** pattern: a proxy in front sends each URL either to the old or to the new application, and I move one part at a time.
+
+```java
+Set<String> moved = new LinkedHashSet<>();
+Function<String, String> route = path -> moved.stream().anyMatch(path::startsWith) ? "new Spring Boot app" : "old Struts app";
+
+System.out.println("/orders/12 -> " + route.apply("/orders/12"));   // /orders/12 -> old Struts app
+moved.add("/orders");                                               // orders are tested and moved
+System.out.println("/orders/12 -> " + route.apply("/orders/12"));   // /orders/12 -> new Spring Boot app
+System.out.println("/invoices -> " + route.apply("/invoices"));     // /invoices -> old Struts app
+moved.remove("/orders");                                            // a problem: one step back
+System.out.println("/orders/12 -> " + route.apply("/orders/12"));   // /orders/12 -> old Struts app
+```
+
+1. **List** all actions, their use and their risk. Unused ones are deleted, not moved.
+2. **Write tests** for today's behaviour, also the strange parts.
+3. **Move business code** from the actions into services, still inside the old application.
+4. **Solve the login** for both sides, with a shared session store or a token.
+5. **Move one small part**, watch it, then the next one.
+6. **Turn off** the old application when no traffic is left.
+
+> Step 3 is the most important one. When the actions are thin, the change of the web framework is mostly mechanical. When business rules are in the actions and JSPs, that is the real work.
+
+? What becomes what when you move from Struts to Spring MVC?
+| Struts 1 | Struts 2 | Spring MVC |
+| ActionServlet | StrutsPrepareAndExecuteFilter | DispatcherServlet |
+| struts-config.xml | struts.xml | @RequestMapping and Java configuration |
+| Action | Action class | @Controller method |
+| ActionForm | Action fields, ModelDriven | @ModelAttribute or a @RequestBody DTO |
+| validate(), validation.xml | validate(), XML | Bean Validation with @Valid |
+| ActionForward | Result | View name, redirect:, ResponseEntity |
+| ActionErrors | Field errors | BindingResult |
+| global-exceptions | global-exception-mappings | @ControllerAdvice |
+| RequestProcessor | Interceptor | HandlerInterceptor or a filter |
+| Token | Token interceptor | CSRF token, and an idempotency key for double submits |
+| MessageResources | getText() | MessageSource |
+
+> One difference is easy to forget: a Spring controller is a singleton, like a Struts 1 action. When I move a Struts 2 action, its fields must become method parameters.
+
+? Struts or Spring MVC: which one do you choose, and why?
+| Point | Struts 2 | Spring MVC / Spring Boot |
+| New projects | Rare | The usual choice |
+| REST APIs | Needs a plugin | Built in |
+| Dependency injection | With the Spring plugin | Built in |
+| Security | Own work, or Spring Security in front | Spring Security |
+| Tests | Unit tests for actions | MockMvc and test slices |
+| Finding developers | Hard | Easy |
+
+> For something new I choose Spring Boot. For a running Struts 2 application I do not say "rewrite it" at once. If it is on a supported version, is stable and changes little, then keeping it patched can be the better decision for the business.
+
+? Scenario: You join a team with an old Struts and Hibernate application and no documentation. What do you do in the first weeks?
+1. **Run it** on my machine, and write down each step.
+2. **Read the map:** `web.xml`, then `struts-config.xml` or `struts.xml`. They list every URL, class and page.
+3. **Follow one request** from the JSP to the table with a debugger, for the most used function.
+4. **Turn on the SQL log** and see what one page really does.
+5. **Check the versions** of Struts, Hibernate, Java and the server, and look for known security holes.
+6. **Fix a small bug**, with a test. That teaches me how a release works here.
+7. **Ask the users and the oldest colleague** which parts are dangerous.
+
+> The configuration file is an advantage of old Struts applications: it is a complete table of contents. I make a list of URL, action, service and tables, and this list later becomes the plan for a migration.
+
+? Scenario: You move from Hibernate 5 to 6 with Spring Boot 3. What breaks, and how do you do it?
+| What breaks | What to do |
+| `javax.persistence` | Change to `jakarta.persistence`, with a tool such as OpenRewrite |
+| `session.createCriteria()` | Write JPQL or the JPA Criteria API |
+| Default sequence names | Each entity may now look for its own sequence, such as `orders_seq`. Name it with @SequenceGenerator |
+| `@Type(type = "...")` | Use `@JdbcTypeCode`, a converter, or the new `@Type(Class)` |
+| Own dialects and functions | Most version-specific dialects are gone; Hibernate finds the version itself |
+| Stricter HQL | Queries that were accepted before can fail; tests must run them all |
+
+**Order of work:** go to the last Spring Boot 2.7 and Java 17 first, remove all deprecated calls, then change to Boot 3, and test against a copy of the real schema with `ddl-auto=validate`.
+
+> The dangerous one is the sequence change, because it compiles and starts. If the new sequence begins at 1, the first insert fails with a duplicate key. So I compare the generated SQL before and after.
+
+? Scenario: A report page in an old Hibernate application takes 40 seconds. How do you make it fast?
+1. **Measure:** how many queries, how long each, how many rows. Hibernate statistics and the slow query log show it.
+2. **Too many queries?** It is N+1: join fetch or batch fetching.
+3. **One slow query?** Look at the plan with EXPLAIN, and add the index that fits the WHERE and the ORDER BY.
+4. **Too many objects?** A report only reads, so load a DTO with the needed columns, not entities.
+5. **Sums in Java?** Let the database do `sum` and `group by`.
+6. **Still slow?** Prepare the result at night in a summary table, or read from a replica.
+
+```java
+@Query("select new app.SalesRow(c.name, count(o), sum(o.total)) "
+     + "from Order o join o.customer c where o.createdAt >= :from group by c.name")
+List<SalesRow> salesSince(@Param("from") LocalDateTime from);
+```
+
+> I give the numbers before and after, for example the number of queries and the time. Without a first measurement I could spend a day on an index while the real problem is 3,000 small queries.
+
+? When would you not use Hibernate?
+| Case | Better |
+| Large reports with many joins and window functions | Native SQL, jOOQ or a view |
+| Import of millions of rows | JDBC batch or the bulk loader |
+| The logic is in stored procedures | JdbcTemplate or MyBatis |
+| Very simple service with two tables | Spring Data JDBC |
+| Hot path where every millisecond counts | JDBC with hand-written SQL |
+
+> It is not one or the other. In one application I use Hibernate for the business objects that change, and JdbcTemplate or DTO queries for reports and bulk work. Both can share the same transaction, but I flush Hibernate before the JDBC query reads the same tables.
+
+? How do you talk about Struts and Hibernate in an interview when the job is about Spring Boot?
+**What the interviewer wants to know:** can you work with old code, and have you moved on?
+
+- Name the problem, not only the tool: "One action class had 2,000 lines, so I moved the rules into services."
+- Show that the ideas carry over: front controller, interceptor, validation, transaction.
+- Say what you would do differently today.
+- Be honest about the version you used, and what you know only from reading.
+
+| Weak | Strong |
+| I have worked on Struts for three years | I maintained a Struts application, found a thread-safety bug in an action, and helped to move one module to Spring Boot |
+| Hibernate is slow | The list page had an N+1 problem, and with a join fetch it went from 101 queries to 1 |
+
+> Use only stories that really happened to you. The next question is always "how exactly?", and a true small story is better than a big one without details.

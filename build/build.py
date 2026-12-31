@@ -589,7 +589,7 @@ ANIM_RULES = [
     (r'(?i)^(?!.*linked).*(hashset.*(work|internal)|internal.*hashset)', 'hashset'),
     (r'(?i)bean.{0,12}life ?cycle|life ?cycle of (a )?(spring )?bean', 'beanlifecycle'),
     (r'(?i)spring ?boot.*(life ?cycle|start ?up|startup|internally work|how .*work)|springapplication\.run|spring life ?cycle', 'springboot'),
-    (r'(?i)dispatcher ?servlet|spring mvc.*(flow|work|life ?cycle)|request (flow|life ?cycle)', 'springmvc'),
+    (r'(?i)^(?!.*struts).*(dispatcher ?servlet|spring mvc.*(flow|work|life ?cycle)|request (flow|life ?cycle))', 'springmvc'),
     (r'(?i)kafka.*(architecture|components?|how .*work|internal)|^what is (apache )?kafka\??$|explain kafka', 'kafka'),
     (r'(?i)jvm architecture|java architecture|architecture of (the )?jvm|how (does )?(the )?jvm work|explain (the )?jvm\b|classloader subsystem', 'jvm'),
     (r'(?i)circuit ?breaker', 'circuitbreaker'),
@@ -1061,6 +1061,7 @@ def main():
     questions = add_practice(questions, answers, 'executor_framework.txt', 'xf', 'executors', 'Executor framework question bank')
     questions = add_practice(questions, answers, 'advanced_questions.txt', 'av', 'advanced', 'Advanced question bank')
     questions = add_practice(questions, answers, 'project_answers.txt', 'pa', 'project-answers', 'Project interview answers')
+    questions = add_practice(questions, answers, 'hibernate_struts.txt', 'hs', 'hibernate-struts', 'Hibernate and Struts bank')
     add_animations(questions, answers)
 
     import more_notes

@@ -144,7 +144,8 @@
     programming: ['', 'Strings and characters', 'Numbers', 'Collections and maps', 'Senior-level coding', 'Stream concepts'],
     executors: ['', 'Easy', 'Medium', 'Senior level'],
     advanced: ['', 'Kafka', 'Microservices', 'Payments', 'Concurrency', 'Concurrent collections'],
-    'project-answers': ['', 'Architecture and patterns', 'Microservices', 'Versioning and deployment', 'Database', 'Messaging', 'Azure and CI/CD', 'Performance and security', 'Role and teamwork', 'Spring Security', 'JWT workflow', 'Token management', 'Roles and permissions', 'Security scenarios']
+    'project-answers': ['', 'Architecture and patterns', 'Microservices', 'Versioning and deployment', 'Database', 'Messaging', 'Azure and CI/CD', 'Performance and security', 'Role and teamwork', 'Spring Security', 'JWT workflow', 'Token management', 'Roles and permissions', 'Security scenarios'],
+    'hibernate-struts': ['', 'Hibernate concepts', 'Hibernate scenarios', 'Struts 1', 'Struts 2', 'Migration and real projects']
   };
   function groupHTML(list, GROUPS) {
     return '<div class="toolbar levels swipe" role="group" aria-label="Group">' + GROUPS.map(function (name, g) {
